@@ -64,3 +64,6 @@ export const SnoozeIcon = (p: SVGProps<SVGSVGElement>) => (
 export const TimerIcon = (p: SVGProps<SVGSVGElement>) => (
   <svg {...base(p)}><circle cx="12" cy="14" r="8" /><path d="M10 2h4M12 14l3-3M12 6V2" /></svg>
 );
+export const CameraIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)}><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" /><circle cx="12" cy="13" r="3" /></svg>
+);

@@ -16,6 +16,16 @@ export type ReminderDTO = {
   timerStartedAt: string | null;
   snoozedFrom: string | null;
   createdAt: string;
+  /** Only present when the server loaded them (the list does; most updates don't). */
+  photos?: PhotoDTO[];
+};
+
+export type PhotoDTO = {
+  id: string;
+  width: number;
+  height: number;
+  /** Text read from the image, if any. */
+  text: string;
 };
 
 export type CategoryDTO = {

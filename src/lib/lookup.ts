@@ -1,0 +1,212 @@
+// Turns the text read from a screenshot into a book / movie / show suggestion,
+// using free sources that need no key: Open Library (books) and Wikipedia
+// (movies, shows, and well-known books).
+//
+// Runs in the browser as well as on the server. Wikipedia rate-limits shared
+// server IPs, so the app does lookups from your own device when it can.
+
+export type Kind = "book" | "movie" | "show";
+
+export type Suggestion = {
+  title: string;
+  creator: string | null; // author or director
+  year: number | null;
+  kind: Kind;
+  url: string;
+  score: number; // 0..~1.5, higher is a better match
+};
+
+const UA = "RemindersApp/1.0 (personal reminders app)";
+
+// Words from app chrome (Instagram, TikTok, Goodreads, Netflix, Apple Books…)
+// that show up in screenshots but are never the title.
+const UI_WORDS = new Set(
+  (
+    "follow following followers like likes liked share reply replies send comment comments more search home library " +
+    "add buy sample read reading want rate rating ratings review reviews watch trailer play resume download episodes " +
+    "seasons season cancel done edit back next save saved post posts message messages profile see all for you explore " +
+    "reels shop notifications settings menu open get view translate sponsored suggested original audio new now live " +
+    "instagram tiktok goodreads netflix youtube threads twitter reddit letterboxd imdb hulu max prime video kindle audible " +
+    "storygraph pinterest facebook lte 5g 4g wifi am pm min hr"
+  ).split(" "),
+);
+
+const norm = (s: string) =>
+  s
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/&/g, " and ")
+    .replace(/[^a-z0-9 ]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+const tokens = (s: string) => norm(s).split(" ").filter(Boolean);
+const STOP = new Set("a an the of to and or in on at for is it this that you i my me so".split(" "));
+
+/** Lines of the screenshot text that could be a title, best guesses first. */
+export function candidateLines(text: string, max = 5): string[] {
+  const good: string[] = [];
+  for (let line of text.split(/\r?\n/)) {
+    line = line
+      .replace(/^[\s\-–—•·*>|"'“”‘’]+|[\s\-–—•·*|"'“”‘’:]+$/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (line.length < 2 || line.length > 70) continue;
+    const letters = (line.match(/\p{L}/gu) ?? []).length;
+    if (letters < 2 || letters / line.length < 0.6) continue; // mostly digits/symbols: clock, battery, counts
+    if (/https?:|www\.|\.com\b|@\w/i.test(line)) continue;
+    if (/^[\w.]*[_.\d][\w.]*$/.test(line) && !/\s/.test(line)) continue; // a username like booktok_jen
+    if (/^\d{1,2}:\d{2}/.test(line)) continue;
+    const words = tokens(line);
+    const content = words.filter((w) => !STOP.has(w));
+    if (!content.length || content.every((w) => UI_WORDS.has(w) || /^\d+[km]?$/.test(w))) continue;
+    if (words.length > 9) continue; // a sentence, not a title
+    if (!good.some((g) => norm(g) === norm(line))) good.push(line);
+  }
+  // A title sometimes wraps onto two lines: also try the first lines joined.
+  const out = good.slice(0, max);
+  if (good.length >= 2 && tokens(good[0] + " " + good[1]).length <= 9) out.splice(1, 0, `${good[0]} ${good[1]}`);
+  return out.slice(0, max);
+}
+
+/** Dice overlap of two titles' words, 0..1. */
+export function similarity(a: string, b: string) {
+  const strip = (s: string) => tokens(s).filter((w) => w !== "the" && w !== "a" && w !== "an");
+  const A = strip(a);
+  const B = strip(b);
+  if (!A.length || !B.length) return 0;
+  const setB = new Set(B);
+  const hit = A.filter((w) => setB.has(w)).length;
+  return (2 * hit) / (A.length + B.length);
+}
+
+/** "Oppenheimer (2023 film)" → "Oppenheimer" */
+const cleanWikiTitle = (t: string) => t.replace(/\s*\([^)]*\)\s*$/, "").trim();
+
+export function kindFromDescription(d: string): Kind | null {
+  if (/\b(television|tv|web|streaming|animated|anime)\s+(series|show|miniseries)\b|\bminiseries\b|\bsitcom\b|\banime\b/i.test(d)) return "show";
+  if (/\b(film|movie|documentary)\b/i.test(d) && !/\bfilm(maker|making)\b|\bcomposer\b|\bactor\b|\bactress\b|\bdirector\b(?! of)/i.test(d)) return "movie";
+  if (/\b(novel|novella|book|memoir|non-?fiction|short story collection|graphic novel|manga|poetry collection)\b/i.test(d)) return "book";
+  return null;
+}
+
+type Fetch = typeof fetch;
+
+async function getJson(f: Fetch, url: string, ms: number): Promise<unknown> {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), ms);
+  try {
+    // In the browser, send a plain request: custom headers trigger a CORS
+    // preflight that Open Library refuses.
+    const headers: Record<string, string> = typeof window === "undefined" ? { "user-agent": UA } : {};
+    const res = await f(url, { headers, signal: ctrl.signal });
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+type Found = Omit<Suggestion, "score"> & { boost: number };
+
+async function searchOpenLibrary(f: Fetch, q: string): Promise<Found[]> {
+  const url = `https://openlibrary.org/search.json?title=${encodeURIComponent(q)}&limit=4&fields=key,title,author_name,first_publish_year,edition_count`;
+  const data = (await getJson(f, url, 4000)) as {
+    docs?: { key: string; title: string; author_name?: string[]; first_publish_year?: number; edition_count?: number }[];
+  } | null;
+  return (data?.docs ?? []).map((d) => ({
+    title: d.title,
+    creator: d.author_name?.[0] ?? null,
+    year: d.first_publish_year ?? null,
+    kind: "book" as const,
+    url: `https://openlibrary.org${d.key}`,
+    // Popular books have many editions; obscure same-name ones have one or two.
+    boost: Math.min(0.25, Math.log10((d.edition_count ?? 1) + 1) * 0.1),
+  }));
+}
+
+async function searchWikipedia(f: Fetch, q: string): Promise<Found[]> {
+  const url =
+    "https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrlimit=6&prop=description&format=json&formatversion=2&origin=*&gsrsearch=" +
+    encodeURIComponent(q);
+  const data = (await getJson(f, url, 4000)) as { query?: { pages?: { title: string; description?: string; index: number }[] } } | null;
+  const pages = (data?.query?.pages ?? []).sort((a, b) => a.index - b.index);
+  const out: Found[] = [];
+  for (const p of pages) {
+    const d = p.description ?? "";
+    const kind = kindFromDescription(d);
+    if (!kind) continue;
+    const by = d.match(/\b(?:by|directed by|written by|created by)\s+([^,;()]+?)(?:\s+and\s|\s*$|[,;(])/i)?.[1]?.trim() ?? null;
+    const year = Number(d.match(/\b(1[89]\d{2}|20\d{2})\b/)?.[1]) || null;
+    out.push({
+      title: cleanWikiTitle(p.title),
+      creator: by,
+      year,
+      kind,
+      url: `https://en.wikipedia.org/wiki/${encodeURIComponent(p.title.replace(/ /g, "_"))}`,
+      boost: 0.25, // has a Wikipedia article: well known
+    });
+  }
+  return out;
+}
+
+/**
+ * Best guesses for what a screenshot is about, best first. Empty when nothing
+ * matches well enough to suggest.
+ */
+export async function lookupScreenshot(text: string, f: Fetch = fetch): Promise<Suggestion[]> {
+  const cands = candidateLines(text);
+  if (!cands.length) return [];
+  const full = norm(text);
+  const hint = kindHint(full);
+  const results = await Promise.all(
+    cands.map(async (c, i) => {
+      const [ol, wp] = await Promise.all([searchOpenLibrary(f, c), searchWikipedia(f, c)]);
+      return [...ol, ...wp].map((s) => ({ s, cand: c, rank: i }));
+    }),
+  );
+
+  const best = new Map<string, Suggestion>();
+  for (const { s, cand, rank } of results.flat()) {
+    let score = similarity(s.title, cand);
+    if (score < 0.5) continue;
+    // The whole title appears in the screenshot.
+    if (full.includes(norm(s.title))) score += 0.15;
+    // The author/director's name appears in the screenshot: strong signal.
+    const surname = s.creator ? tokens(s.creator).at(-1) : null;
+    const creatorShown = !!surname && surname.length > 2 && full.split(" ").includes(surname);
+    if (creatorShown) score += 0.35;
+    // Lots of books share a title with a movie. A book needs backing up: its
+    // author on screen, or the screenshot looking like a book page.
+    if (s.kind === "book" && !creatorShown) score -= hint === "book" ? 0 : hint ? 0.5 : 0.4;
+    if (s.year && full.includes(String(s.year))) score += 0.05;
+    score += s.boost;
+    if (hint && s.kind === hint) score += 0.15;
+    score -= rank * 0.03; // earlier lines are more likely the title
+    const key = `${s.kind === "book" ? "book" : "screen"}:${norm(s.title)}`;
+    const prev = best.get(key);
+    // Prefer the better score; on a tie keep the one with more details.
+    if (!prev || score > prev.score + 0.01 || (Math.abs(score - prev.score) <= 0.01 && !prev.creator && s.creator)) {
+      const { boost: _b, ...rest } = s; // eslint-disable-line @typescript-eslint/no-unused-vars
+      best.set(key, { ...rest, score: Math.round(score * 100) / 100 });
+    }
+  }
+  return [...best.values()].filter((s) => s.score >= 0.9).sort((a, b) => b.score - a.score).slice(0, 3);
+}
+
+/** Words around the title that say what kind of thing it is. */
+export function kindHint(full: string): Kind | null {
+  const has = (re: RegExp) => re.test(full);
+  if (has(/\b(season|seasons|episode|episodes|series|tv ?14|tv ?ma|tv ?pg|s\d+ ?e\d+)\b/)) return "show";
+  if (has(/\b(movie|film|trailer|cinema|theaters|theatres|pg ?13|rated r|\d h \d+ ?m|\dh \d+m|runtime|director)\b/)) return "movie";
+  if (has(/\b(book|books|novel|read|reading|author|pages|paperback|hardcover|kindle|audiobook|goodreads|booktok|tbr)\b/)) return "book";
+  return null;
+}
+
+export const KIND_LABEL: Record<Kind, string> = { book: "Book", movie: "Movie", show: "TV show" };
+
+/** One-line summary for a reminder's notes, e.g. "Book · Andy Weir · 2021". */
+export function describeSuggestion(s: Pick<Suggestion, "kind" | "creator" | "year">) {
+  return [KIND_LABEL[s.kind], s.creator, s.year].filter(Boolean).join(" · ");
+}

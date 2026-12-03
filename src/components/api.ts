@@ -33,8 +33,8 @@ export type Patch = Partial<{
 export const api = {
   reminders: () => req<ReminderDTO[]>("/api/reminders"),
   categories: () => req<CategoryDTO[]>("/api/categories"),
-  add: (text: string, categoryId: string | null) =>
-    req<ReminderDTO>("/api/reminders", { method: "POST", body: JSON.stringify({ text, categoryId }) }),
+  add: (text: string, categoryId: string | null, extra: { title?: string; notes?: string } = {}) =>
+    req<ReminderDTO>("/api/reminders", { method: "POST", body: JSON.stringify({ text, categoryId, ...extra }) }),
   update: (id: string, patch: Patch) =>
     req<{ reminder: ReminderDTO; spawned: ReminderDTO | null }>(`/api/reminders/${id}`, {
       method: "PATCH",

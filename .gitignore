@@ -44,3 +44,6 @@ next-env.d.ts
 # local database
 /.data
 .neon
+
+# text recognition files, copied from node_modules (scripts/copy-ocr.mjs)
+/public/ocr/

@@ -3,12 +3,14 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { format, startOfDay } from "date-fns";
 import { APP_NAME } from "@/lib/brand";
-import type { CategoryDTO, ReminderDTO } from "@/lib/types";
+import { candidateLines, describeSuggestion, lookupScreenshot } from "@/lib/lookup";
+import type { CategoryDTO, PhotoDTO, ReminderDTO } from "@/lib/types";
 import { AlarmOverlay } from "./AlarmOverlay";
 import { api, type Patch } from "./api";
 import { CalendarView } from "./CalendarView";
 import { dayLabel, endOfToday } from "./format";
 import { CalendarIcon, GearIcon, InboxIcon, LogIcon, MenuIcon, PlusIcon, StarIcon, UpcomingIcon } from "./Icons";
+import { readText, recentMatches, shrinkImage, uploadPhoto } from "./photo-tools";
 import { QuickAdd } from "./QuickAdd";
 import { ReminderRow } from "./ReminderRow";
 import { ReminderSheet } from "./ReminderSheet";
@@ -25,7 +27,7 @@ function hashToView(h: string): View {
   return { kind: "inbox" };
 }
 
-type Toast = { msg: string; undo?: () => void } | null;
+type Toast = { msg: string; action?: { label: string; run: () => void } } | null;
 
 export default function App() {
   const [reminders, setReminders] = useState<ReminderDTO[]>([]);
@@ -110,7 +112,7 @@ export default function App() {
 
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast(null), toast.undo ? 5000 : 3000);
+    const t = setTimeout(() => setToast(null), toast.action ? 6000 : 3000);
     return () => clearTimeout(t);
   }, [toast]);
 
@@ -131,24 +133,77 @@ export default function App() {
   }, [reminders]);
 
   // ---- mutations -------------------------------------------------------
+  /** Category of a new reminder, loading it if the #tag just created it. */
+  async function categoryOf(r: ReminderDTO) {
+    let cat = r.categoryId ? catById.get(r.categoryId) : null;
+    if (r.categoryId && !cat) {
+      const cs = await api.categories();
+      setCategories(cs);
+      cat = cs.find((c) => c.id === r.categoryId);
+    }
+    return cat ?? null;
+  }
+  const isHere = (r: ReminderDTO) =>
+    (view.kind === "inbox" && !r.categoryId) || (view.kind === "category" && view.id === r.categoryId);
+
+  /** Go to the reminder's list and open its details. */
+  function reveal(r: ReminderDTO) {
+    if (!isHere(r)) setView(r.categoryId ? { kind: "category", id: r.categoryId } : { kind: "inbox" });
+    setTimeout(() => setOpenId(r.id), 0);
+  }
+
   async function add(text: string, categoryId: string | null) {
     try {
       const r = await api.add(text, categoryId);
       setReminders((rs) => [...rs, r]);
-      let cat = r.categoryId ? catById.get(r.categoryId) : null;
-      if (r.categoryId && !cat) {
-        const cs = await api.categories();
-        setCategories(cs);
-        cat = cs.find((c) => c.id === r.categoryId);
-      }
-      const here =
-        (view.kind === "inbox" && !r.categoryId) || (view.kind === "category" && view.id === r.categoryId);
-      if (!here) setToast({ msg: `Added to ${cat?.name ?? "Inbox"}` });
+      const cat = await categoryOf(r);
+      if (!isHere(r)) setToast({ msg: `Added to ${cat?.name ?? "Inbox"}` });
     } catch (e) {
       setToast({ msg: (e as Error).message });
       throw e;
     }
   }
+
+  /**
+   * New reminder from a photo: read its text on this device, look up the book
+   * or movie it shows, and use that as the title (unless text was typed too).
+   */
+  async function addPhoto(file: File, text: string, categoryId: string | null, status: (s: string) => void) {
+    try {
+      status("Reading the text in the photo…");
+      const ocr = await readText(file, (p) => status(`Reading the text… ${Math.round(p * 100)}%`)).catch(() => "");
+      status("Looking it up…");
+      const matches = ocr ? await lookupScreenshot(ocr).catch(() => []) : [];
+      const m = matches[0];
+      const title = m?.title ?? candidateLines(ocr)[0] ?? "Photo";
+      status("Saving…");
+      const blob = await shrinkImage(file);
+      const r = await api.add(text, categoryId, { title, notes: m ? `${describeSuggestion(m)}\n${m.url}` : undefined });
+      let photo: PhotoDTO;
+      try {
+        photo = await uploadPhoto(r.id, blob, ocr);
+      } catch (e) {
+        await api.remove(r.id).catch(() => {});
+        throw e;
+      }
+      if (matches.length) recentMatches.set(r.id, matches);
+      const full = { ...r, photos: [photo] };
+      setReminders((rs) => [...rs, full]);
+      const cat = await categoryOf(r);
+      const where = isHere(r) ? "" : ` to ${cat?.name ?? "Inbox"}`;
+      setToast(
+        m
+          ? { msg: `Added “${r.title}”${where} · ${describeSuggestion(m)}`, action: { label: "Not it?", run: () => reveal(full) } }
+          : { msg: `Added “${r.title}”${where}`, action: { label: "Edit", run: () => reveal(full) } },
+      );
+    } catch (e) {
+      setToast({ msg: (e as Error).message });
+      throw e;
+    }
+  }
+
+  const setPhotos = (id: string, photos: PhotoDTO[]) =>
+    setReminders((rs) => rs.map((r) => (r.id === id ? { ...r, photos } : r)));
 
   async function patch(id: string, p: Patch) {
     const before = reminders.find((r) => r.id === id);
@@ -171,12 +226,13 @@ export default function App() {
     }
     if (p.categoryId !== undefined && p.categoryId !== before.categoryId) {
       const name = p.categoryId ? catById.get(p.categoryId)?.name : "Inbox";
-      setToast({ msg: `Moved to ${name}`, undo: () => patch(id, { categoryId: before.categoryId }) });
+      setToast({ msg: `Moved to ${name}`, action: { label: "Undo", run: () => patch(id, { categoryId: before.categoryId }) } });
     }
     try {
       const res = await api.update(id, p);
       setReminders((rs) => {
-        const next = rs.map((r) => (r.id === id ? res.reminder : r));
+        // Updates don't include photos; keep the ones we have.
+        const next = rs.map((r) => (r.id === id ? { ...r, ...res.reminder } : r));
         return res.spawned ? [...next, res.spawned] : next;
       });
       if (p.completed === false) refresh(); // the next repeat (if any) was removed
@@ -221,6 +277,7 @@ export default function App() {
     onPatch: (p: Patch) => patch(r.id, p),
     onDelete: () => remove(r.id),
     onCreateCategory: createCategory,
+    onPhotosChange: (photos: PhotoDTO[]) => setPhotos(r.id, photos),
   });
 
   const byDue = (a: ReminderDTO, b: ReminderDTO) =>
@@ -402,7 +459,7 @@ export default function App() {
           <div className="mx-auto max-w-2xl">
             {view.kind !== "logbook" && (
               <div className="fixed inset-x-0 bottom-0 z-20 border-t border-black/5 bg-white/90 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur md:static md:mb-4 md:border-0 md:bg-transparent md:p-0 md:px-2 md:backdrop-blur-none dark:border-white/10 dark:bg-neutral-950/90 md:dark:bg-transparent">
-                <QuickAdd categories={categories} defaultCategory={currentCategory} onAdd={add} />
+                <QuickAdd categories={categories} defaultCategory={currentCategory} onAdd={add} onAddPhoto={addPhoto} />
               </div>
             )}
             {loaded ? body : <p className="py-10 text-center text-sm text-neutral-400">Loading…</p>}
@@ -447,15 +504,15 @@ export default function App() {
         <div className="fixed inset-x-0 bottom-32 z-50 flex justify-center px-4 md:bottom-8" role="status">
           <div className="flex items-center gap-3 rounded-xl bg-neutral-900 px-4 py-2.5 text-sm text-white shadow-lg dark:bg-neutral-100 dark:text-neutral-900">
             {toast.msg}
-            {toast.undo && (
+            {toast.action && (
               <button
-                className="font-semibold text-blue-300 dark:text-blue-700"
+                className="shrink-0 font-semibold text-blue-300 dark:text-blue-700"
                 onClick={() => {
-                  toast.undo!();
+                  toast.action!.run();
                   setToast(null);
                 }}
               >
-                Undo
+                {toast.action.label}
               </button>
             )}
           </div>

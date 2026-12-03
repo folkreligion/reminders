@@ -1,5 +1,6 @@
 import {
   boolean,
+  customType,
   index,
   integer,
   jsonb,
@@ -77,6 +78,34 @@ export const reminders = pgTable(
   ],
 );
 
+const bytea = customType<{ data: Buffer; driverData: Buffer | Uint8Array }>({
+  dataType: () => "bytea",
+  fromDriver: (v) => Buffer.from(v),
+});
+
+// Photos attached to reminders (e.g. screenshots of books and movies). Stored
+// in Postgres, resized to ~1600px JPEG plus a small thumbnail.
+export const photos = pgTable(
+  "photos",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    reminderId: uuid("reminder_id")
+      .notNull()
+      .references(() => reminders.id, { onDelete: "cascade" }),
+    data: bytea("data").notNull(),
+    thumb: bytea("thumb").notNull(),
+    width: integer("width").notNull(),
+    height: integer("height").notNull(),
+    // Text read from the image (on the phone or in the browser), if any.
+    text: text("text").notNull().default(""),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("photos_reminder_idx").on(t.reminderId), index("photos_user_idx").on(t.userId)],
+);
+
 export const pushSubscriptions = pgTable("push_subscriptions", {
   id: uuid("id").primaryKey().defaultRandom(),
   userId: uuid("user_id")
@@ -91,3 +120,4 @@ export const pushSubscriptions = pgTable("push_subscriptions", {
 export type User = typeof users.$inferSelect;
 export type Category = typeof categories.$inferSelect;
 export type Reminder = typeof reminders.$inferSelect;
+export type Photo = typeof photos.$inferSelect;

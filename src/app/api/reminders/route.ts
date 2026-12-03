@@ -1,16 +1,24 @@
 import { z } from "zod";
 import { handler, HttpError, requireUser } from "@/lib/auth";
+import { photosByReminder } from "@/lib/photos";
 import { createFromText, listReminders, toDTO } from "@/lib/reminders";
 
 export const dynamic = "force-dynamic";
 
 export const GET = handler(async () => {
   const u = await requireUser();
-  return Response.json((await listReminders(u.id)).map(toDTO));
+  const list = await listReminders(u.id);
+  const photos = await photosByReminder(
+    u.id,
+    list.map((r) => r.id),
+  );
+  return Response.json(list.map((r) => toDTO(r, photos.get(r.id) ?? [])));
 });
 
 const Body = z.object({
-  text: z.string().trim().min(1).max(1000),
+  text: z.string().trim().max(1000).default(""),
+  // Used as the title when the text has none of its own (e.g. a photo's match).
+  title: z.string().trim().max(500).optional(),
   categoryId: z.string().uuid().nullable().optional(),
   notes: z.string().max(5000).optional(),
 });
@@ -18,13 +26,14 @@ const Body = z.object({
 export const POST = handler(async (req: Request) => {
   const u = await requireUser();
   const parsed = Body.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) throw new HttpError(400, "Type something to remind you about");
+  if (!parsed.success || (!parsed.data.text && !parsed.data.title)) throw new HttpError(400, "Type something to remind you about");
   const r = await createFromText(u, parsed.data.text, {
     categoryId: parsed.data.categoryId ?? null,
     notes: parsed.data.notes,
+    title: parsed.data.title,
   }).catch((e: Error) => {
-    if (e.message === "Unknown category") throw new HttpError(400, e.message);
+    if (e.message === "Unknown category" || e.message === "Nothing to add") throw new HttpError(400, e.message);
     throw e;
   });
-  return Response.json(toDTO(r), { status: 201 });
+  return Response.json(toDTO(r, []), { status: 201 });
 });

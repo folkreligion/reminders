@@ -4,14 +4,15 @@ import { getDb, schema } from "@/db";
 import type { Category, Reminder, User } from "@/db/schema";
 import { parseReminder } from "./parse";
 import { nextOccurrence, type Recurrence } from "./recurrence";
-import type { CategoryDTO, ReminderDTO } from "./types";
+import type { CategoryDTO, PhotoDTO, ReminderDTO } from "./types";
 
 const { reminders, categories } = schema;
 
 export const PALETTE = ["#2563eb", "#16a34a", "#db2777", "#ea580c", "#7c3aed", "#0891b2", "#ca8a04", "#dc2626"];
 
-export function toDTO(r: Reminder): ReminderDTO {
+export function toDTO(r: Reminder, photos?: PhotoDTO[]): ReminderDTO {
   return {
+    ...(photos ? { photos } : {}),
     id: r.id,
     categoryId: r.categoryId,
     title: r.title,
@@ -76,9 +77,14 @@ export async function resolveCategoryTag(userId: string, tag: string) {
 export async function createFromText(
   user: User,
   text: string,
-  opts: { source?: string; categoryId?: string | null; notes?: string } = {},
+  opts: { source?: string; categoryId?: string | null; notes?: string; title?: string } = {},
 ) {
   const parsed = parseReminder(text, { timezone: user.timezone });
+  // A suggested title (e.g. from a photo) is used unless the text has its own,
+  // so "#movies" plus a screenshot becomes the movie's name.
+  const ownTitle = /[\p{L}\p{N}]/u.test(text.replace(/(^|\s)[#!][\p{L}\p{N}_-]+/gu, " ")) ? parsed.title : "";
+  const title = (ownTitle || opts.title?.trim() || parsed.title).slice(0, 500);
+  if (!title) throw new Error("Nothing to add");
   let categoryId = opts.categoryId ?? null;
   if (parsed.categoryTag) categoryId = (await resolveCategoryTag(user.id, parsed.categoryTag)).id;
   if (categoryId) await assertCategory(user.id, categoryId);
@@ -88,7 +94,7 @@ export async function createFromText(
     .values({
       userId: user.id,
       categoryId,
-      title: parsed.title.slice(0, 500),
+      title,
       notes: (opts.notes ?? "").slice(0, 5000),
       dueAt: parsed.dueAt,
       allDay: parsed.allDay,

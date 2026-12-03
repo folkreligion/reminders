@@ -58,6 +58,7 @@ export default function Settings() {
           <Tip ex="pasta timer 12 min">A countdown that notifies you when it ends (also 1h30m, 45s)</Tip>
           <Tip ex="laundry alarm 40 min, !alarm">Rings as an alarm until you stop it</Tip>
           <Tip ex="!quiet">No alarm, just a notification</Tip>
+          <Tip ex="📷 + #movies">Type a tag, then tap the camera to add a screenshot: it fills in the book or movie title</Tip>
           <Tip ex="pay rent on the 1st every month #home !nag">All together</Tip>
         </ul>
         <p className="mt-3 text-xs text-neutral-500">Without a #category, reminders go to your Inbox. A date with no time reminds you at 9 AM. Tap a notification to snooze it or mark it done.</p>
@@ -149,6 +150,39 @@ function Capture({ me, onRotate }: { me: Me; onRotate: () => void }) {
             </li>
             <li>Name the shortcut something you’ll say, like “Add reminder”. Tap the share icon to add it to your Home Screen too.</li>
           </ol>
+        </details>
+      </div>
+
+      <div>
+        <h3 className="font-semibold">Screenshots &amp; photos (iPhone share sheet)</h3>
+        <p className="mt-1 text-neutral-500">
+          Share a screenshot of a book, movie or show to the app. It reads the title, looks it up, and files it in the
+          category you choose, with the screenshot attached. Uses the same link as above.
+        </p>
+        <details className="mt-2 text-neutral-600 dark:text-neutral-400">
+          <summary className="cursor-pointer font-medium text-blue-600">How to set up the share Shortcut</summary>
+          <ol className="ml-5 mt-2 list-decimal space-y-1.5">
+            <li>
+              In <b>Shortcuts</b>, tap <b>+</b>. Tap the <b>ⓘ</b> (or the name at the top) and turn on <b>Show in Share Sheet</b>.
+              Set it to receive <b>Images</b>.
+            </li>
+            <li>Add <b>Convert Image</b>: convert <i>Shortcut Input</i> to <b>JPEG</b>. (Screenshots are too large otherwise.)</li>
+            <li>Add <b>Extract Text from Image</b> with <i>Shortcut Input</i>. Your iPhone reads the text itself.</li>
+            <li>
+              Add <b>Get Contents of URL</b> with the link above. Method <b>POST</b>, Request Body <b>Form</b>, and three fields:
+              <ul className="ml-4 mt-1 list-disc space-y-0.5">
+                <li><code>photo</code>: type <b>File</b>, value <i>Converted Image</i></li>
+                <li><code>imageText</code>: type <b>Text</b>, value <i>Text from Image</i></li>
+                <li><code>text</code>: type <b>Text</b>, value your category tag, e.g. <code>#movies</code> (leave it out for the Inbox)</li>
+              </ul>
+            </li>
+            <li>Add <b>Get Dictionary Value</b> for key <code>message</code>, then <b>Show Notification</b> with it.</li>
+            <li>Name it something like “Add to Movies &amp; Books”. After taking a screenshot, tap its preview, then <b>Share</b> → your Shortcut.</li>
+          </ol>
+          <p className="mt-2">
+            In the app, the 📷 button next to “Add” does the same for a photo on any device. If a match is wrong, open the
+            reminder and tap <b>Find book or movie</b> to pick another, or just type the title.
+          </p>
         </details>
       </div>
 

@@ -5,7 +5,7 @@ import { describeDuration } from "@/lib/duration";
 import { describeRecurrence } from "@/lib/recurrence";
 import type { CategoryDTO } from "@/lib/types";
 import { dueLabel } from "./format";
-import { BellIcon, CalendarIcon, InboxIcon, RepeatIcon } from "./Icons";
+import { BellIcon, CalendarIcon, CameraIcon, InboxIcon, RepeatIcon } from "./Icons";
 
 const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
@@ -19,13 +19,33 @@ export function QuickAdd({
   categories,
   defaultCategory,
   onAdd,
+  onAddPhoto,
 }: {
   categories: CategoryDTO[];
   defaultCategory: CategoryDTO | null;
   onAdd: (text: string, categoryId: string | null) => Promise<void>;
+  onAddPhoto: (file: File, text: string, categoryId: string | null, status: (s: string) => void) => Promise<void>;
 }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [photoStatus, setPhotoStatus] = useState("");
+
+  async function pickPhoto(e: React.ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(e.target.files ?? []);
+    e.target.value = "";
+    if (!files.length || busy) return;
+    setBusy(true);
+    try {
+      // Typed text (e.g. "#movies") applies to every photo picked.
+      for (const f of files) await onAddPhoto(f, text.trim(), defaultCategory?.id ?? null, setPhotoStatus);
+      setText("");
+    } catch {
+      // the app shows the error
+    } finally {
+      setBusy(false);
+      setPhotoStatus("");
+    }
+  }
   const input = useRef<HTMLInputElement>(null);
 
   const preview = useMemo(() => {
@@ -68,6 +88,14 @@ export function QuickAdd({
           autoComplete="off"
           className="min-w-0 flex-1 bg-transparent py-1.5 text-[16px] outline-none placeholder:text-neutral-400"
         />
+        <label
+          className={`shrink-0 cursor-pointer rounded-lg p-1.5 text-neutral-500 hover:bg-black/5 dark:hover:bg-white/10 ${busy ? "pointer-events-none opacity-30" : ""}`}
+          title="Add from a photo or screenshot"
+        >
+          <CameraIcon />
+          <span className="sr-only">Add from a photo or screenshot</span>
+          <input type="file" accept="image/*" multiple className="sr-only" onChange={pickPhoto} disabled={busy} aria-label="Add from a photo or screenshot" />
+        </label>
         <button
           type="submit"
           disabled={!text.trim() || busy}
@@ -76,7 +104,10 @@ export function QuickAdd({
           Add
         </button>
       </div>
-      {preview && (
+      {photoStatus && (
+        <p className="mt-2 px-1 text-xs text-neutral-500" role="status">{photoStatus}</p>
+      )}
+      {preview && !photoStatus && (
         <div className="mt-2 flex flex-wrap items-center gap-1.5 px-1 text-xs text-neutral-600 dark:text-neutral-400" aria-live="polite">
           <span className="font-medium text-neutral-800 dark:text-neutral-200">{preview.title}</span>
           {preview.timer && preview.dueAt ? (

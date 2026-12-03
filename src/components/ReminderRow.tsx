@@ -2,11 +2,12 @@
 import { useRef, useState } from "react";
 import { addDays, addHours, startOfDay } from "date-fns";
 import { describeRecurrence, type Freq } from "@/lib/recurrence";
-import type { CategoryDTO, ReminderDTO } from "@/lib/types";
+import type { CategoryDTO, PhotoDTO, ReminderDTO } from "@/lib/types";
 import type { Patch } from "./api";
 import { CategoryPicker } from "./CategoryPicker";
 import { dueLabel, fromInputs, isOverdue, toInputs } from "./format";
 import { BellIcon, FolderIcon, MailIcon, RepeatIcon, SnoozeIcon, TimerIcon, TrashIcon } from "./Icons";
+import { PhotoPanel, PhotoThumb } from "./Photos";
 import { hasActiveTimer, SnoozeMenu, snoozeOptions, TIMER_PRESETS, TimerBadge } from "./snooze";
 
 type Props = {
@@ -19,6 +20,7 @@ type Props = {
   onPatch: (patch: Patch) => void;
   onDelete: () => void;
   onCreateCategory: (name: string) => Promise<CategoryDTO>;
+  onPhotosChange: (photos: PhotoDTO[]) => void;
 };
 
 const SWIPE = 80;
@@ -99,6 +101,11 @@ export function ReminderRow(props: Props) {
             <div className={`text-[15px] leading-snug ${done ? "text-neutral-400 line-through" : ""}`}>{r.title}</div>
             <Meta r={r} cat={showCategory ? cat : null} overdue={overdue} />
           </button>
+          {!!r.photos?.length && !open && (
+            <button onClick={() => onOpen(true)} aria-label="Show photos">
+              <PhotoThumb photo={r.photos[0]} count={r.photos.length} />
+            </button>
+          )}
           {canSnooze && (
             <div className="relative">
               <button
@@ -210,7 +217,7 @@ const REPEAT_OPTIONS: { label: string; value: string }[] = [
   { label: "Every year", value: "yearly:1" },
 ];
 
-function Editor({ r, categories, onPatch, onDelete, onOpen }: Props) {
+function Editor({ r, categories, onPatch, onDelete, onOpen, onPhotosChange }: Props) {
   const [title, setTitle] = useState(r.title);
   const [notes, setNotes] = useState(r.notes);
   const { date, time } = toInputs(r.dueAt);
@@ -239,9 +246,11 @@ function Editor({ r, categories, onPatch, onDelete, onOpen }: Props) {
         onChange={(e) => setNotes(e.target.value)}
         onBlur={() => notes !== r.notes && onPatch({ notes })}
         placeholder="Notes"
-        rows={2}
+        rows={r.notes.includes("\n") ? 3 : 2}
         className={`${field} w-full resize-y`}
       />
+
+      <PhotoPanel r={r} onPatch={onPatch} onPhotosChange={onPhotosChange} />
 
       <div className="flex flex-wrap items-center gap-2">
         <input
