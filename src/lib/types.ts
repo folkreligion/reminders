@@ -12,6 +12,8 @@ export type ReminderDTO = {
   nagMinutes: number;
   completedAt: string | null;
   source: string;
+  timerStartedAt: string | null;
+  snoozedFrom: string | null;
   createdAt: string;
 };
 

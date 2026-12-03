@@ -12,6 +12,8 @@ water plants every 3 days
 - **`#category`:** files it automatically. Partial names work (`#groc` → Groceries), and a new tag creates a new category.
 - **Dates and times** in plain English. A date with no time reminds you at 9 AM.
 - **Repeats:** `daily`, `weekdays`, `every monday`, `every 2 weeks`, `monthly`, `on the 15th every month`, `yearly`.
+- **Timers:** `pasta timer 12 min`, `timer 1h30m laundry`. Shows a live countdown and notifies you when it ends. The editor also has one-tap 5/10/15/30/60-minute timers.
+- **Snooze:** the clock button on anything due, or tap a notification to open it with Done and snooze options (10 min to tomorrow). Snoozing a repeating reminder doesn't move its schedule.
 - **`!nag`:** keeps notifying (every 15 min by default) until you mark it done. Off unless you ask for it.
 - **Views:** Inbox, Today, Upcoming, Calendar (shows future repeats), categories, and a Logbook of completed reminders.
 - **Swipe on a phone:** right = done, left = move.

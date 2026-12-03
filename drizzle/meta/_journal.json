@@ -8,6 +8,13 @@
       "when": 1796313337604,
       "tag": "0000_init",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796319971940,
+      "tag": "0001_timers_and_snooze",
+      "breakpoints": true
     }
   ]
 }

@@ -40,13 +40,19 @@ async function run(req: Request) {
   let sent = 0;
   for (const rem of due) {
     const again = rem.notifiedAt !== null;
+    const body = again
+      ? "Still not done. Tap to snooze or mark it done."
+      : rem.timerStartedAt
+        ? "Timer's up. Tap to snooze or mark it done."
+        : rem.notes.split("\n")[0] || "Tap to snooze or mark it done.";
     sent += await sendToUser(rem.userId, {
-      title: rem.title,
-      body: again ? "Still not done — nagging you until it is." : rem.notes.split("\n")[0] || "Reminder",
+      title: rem.timerStartedAt ? `⏱ ${rem.title}` : rem.title,
+      body,
       tag: rem.id,
       reminderId: rem.id,
       renotify: true,
-      url: "/",
+      // Opens the app on this reminder, with Done and Snooze ready.
+      url: `/?r=${rem.id}`,
     });
   }
   if (due.length) {

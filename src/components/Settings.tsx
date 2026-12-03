@@ -50,9 +50,10 @@ export default function Settings() {
           <Tip ex="#work">Files it in a category (#wor works too). A new tag makes a new category</Tip>
           <Tip ex="every monday, every 2 weeks, on the 1st every month, weekdays">Repeats</Tip>
           <Tip ex="!nag">Keeps notifying until you mark it done</Tip>
+          <Tip ex="pasta timer 12 min">A countdown that notifies you when it ends (also 1h30m, 45s)</Tip>
           <Tip ex="pay rent on the 1st every month #home !nag">All together</Tip>
         </ul>
-        <p className="mt-3 text-xs text-neutral-500">Without a #category, reminders go to your Inbox. A date with no time reminds you at 9 AM.</p>
+        <p className="mt-3 text-xs text-neutral-500">Without a #category, reminders go to your Inbox. A date with no time reminds you at 9 AM. Tap a notification to snooze it or mark it done.</p>
       </Section>
 
       <Section title="Categories">

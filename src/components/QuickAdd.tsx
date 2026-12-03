@@ -1,6 +1,7 @@
 "use client";
 import { useMemo, useRef, useState } from "react";
 import { parseReminder } from "@/lib/parse";
+import { describeDuration } from "@/lib/duration";
 import { describeRecurrence } from "@/lib/recurrence";
 import type { CategoryDTO } from "@/lib/types";
 import { dueLabel } from "./format";
@@ -78,9 +79,11 @@ export function QuickAdd({
       {preview && (
         <div className="mt-2 flex flex-wrap items-center gap-1.5 px-1 text-xs text-neutral-600 dark:text-neutral-400" aria-live="polite">
           <span className="font-medium text-neutral-800 dark:text-neutral-200">{preview.title}</span>
-          {preview.dueAt && (
+          {preview.timer && preview.dueAt ? (
+            <Chip className="text-blue-700 dark:text-blue-400">⏱ {describeDuration(preview.dueAt.getTime() - Date.now())} timer</Chip>
+          ) : preview.dueAt ? (
             <Chip><CalendarIcon width={12} height={12} />{dueLabel(preview.dueAt.toISOString(), preview.allDay)}</Chip>
-          )}
+          ) : null}
           {preview.recurrence && <Chip><RepeatIcon />{describeRecurrence(preview.recurrence)}</Chip>}
           {preview.nag && <Chip className="text-amber-700 dark:text-amber-400"><BellIcon />Nag until done</Chip>}
           {target ? (

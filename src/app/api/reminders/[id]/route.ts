@@ -20,6 +20,8 @@ const Patch = z
     nagMinutes: z.number().int().min(1).max(1440),
     categoryId: z.string().uuid().nullable(),
     completed: z.boolean(),
+    snoozeUntil: z.string().datetime({ offset: true }),
+    timerSeconds: z.number().int().min(1).max(7 * 86400).nullable(),
   })
   .partial();
 

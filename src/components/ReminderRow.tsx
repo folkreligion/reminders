@@ -6,7 +6,8 @@ import type { CategoryDTO, ReminderDTO } from "@/lib/types";
 import type { Patch } from "./api";
 import { CategoryPicker } from "./CategoryPicker";
 import { dueLabel, fromInputs, isOverdue, toInputs } from "./format";
-import { BellIcon, FolderIcon, MailIcon, RepeatIcon, TrashIcon } from "./Icons";
+import { BellIcon, FolderIcon, MailIcon, RepeatIcon, SnoozeIcon, TimerIcon, TrashIcon } from "./Icons";
+import { hasActiveTimer, SnoozeMenu, snoozeOptions, TIMER_PRESETS, TimerBadge } from "./snooze";
 
 type Props = {
   r: ReminderDTO;
@@ -25,12 +26,16 @@ const SWIPE = 80;
 export function ReminderRow(props: Props) {
   const { r, categories, showCategory, open, onOpen, onPatch } = props;
   const [picking, setPicking] = useState(false);
+  const [snoozing, setSnoozing] = useState(false);
   const [dx, setDx] = useState(0);
   const start = useRef<{ x: number; y: number; active: boolean } | null>(null);
 
   const done = !!r.completedAt;
   const cat = categories.find((c) => c.id === r.categoryId) ?? null;
   const overdue = !done && isOverdue(r.dueAt, r.allDay);
+  // Offer snooze once something is due, about to be due, or counting down.
+  const canSnooze =
+    !done && !!r.dueAt && (overdue || hasActiveTimer(r) || (!r.allDay && +new Date(r.dueAt) - Date.now() < 60 * 60_000));
 
   // Swipe right = done, swipe left = move (touch only, so desktop clicks stay simple).
   const onPointerDown = (e: React.PointerEvent) => {
@@ -94,6 +99,27 @@ export function ReminderRow(props: Props) {
             <div className={`text-[15px] leading-snug ${done ? "text-neutral-400 line-through" : ""}`}>{r.title}</div>
             <Meta r={r} cat={showCategory ? cat : null} overdue={overdue} />
           </button>
+          {canSnooze && (
+            <div className="relative">
+              <button
+                onClick={() => setSnoozing((v) => !v)}
+                aria-label="Snooze"
+                title="Snooze"
+                className="rounded-lg p-1.5 text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950"
+              >
+                <SnoozeIcon width={16} height={16} />
+              </button>
+              {snoozing && (
+                <SnoozeMenu
+                  onClose={() => setSnoozing(false)}
+                  onPick={(at) => {
+                    setSnoozing(false);
+                    onPatch({ snoozeUntil: at.toISOString() });
+                  }}
+                />
+              )}
+            </div>
+          )}
           <div className="relative">
             <button
               onClick={() => setPicking((p) => !p)}
@@ -134,9 +160,14 @@ function Meta({ r, cat, overdue }: { r: ReminderDTO; cat: CategoryDTO | null; ov
   if (!r.dueAt && !cat && !r.nag && r.source !== "email" && !r.notes) return null;
   return (
     <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-neutral-500">
-      {r.dueAt && (
-        <span className={overdue ? "font-medium text-red-600" : ""}>{dueLabel(r.dueAt, r.allDay)}</span>
-      )}
+      {r.dueAt && hasActiveTimer(r) ? (
+        <TimerBadge r={r} />
+      ) : r.dueAt ? (
+        <span className={overdue ? "font-medium text-red-600" : ""}>
+          {r.snoozedFrom && !r.completedAt ? "Snoozed · " : ""}
+          {soonLabel(r) ?? dueLabel(r.dueAt, r.allDay)}
+        </span>
+      ) : null}
       {r.recurrence && (
         <span className="inline-flex items-center gap-0.5" title={describeRecurrence(r.recurrence)}>
           <RepeatIcon />
@@ -157,6 +188,13 @@ function Meta({ r, cat, overdue }: { r: ReminderDTO; cat: CategoryDTO | null; ov
       {r.notes && <span className="max-w-[16rem] truncate text-neutral-400">{r.notes.split("\n")[0]}</span>}
     </div>
   );
+}
+
+/** "in 12 min" for timed reminders due within the hour. */
+function soonLabel(r: ReminderDTO): string | null {
+  if (!r.dueAt || r.allDay || r.completedAt) return null;
+  const min = Math.ceil((+new Date(r.dueAt) - Date.now()) / 60_000);
+  return min > 0 && min <= 60 ? `in ${min} min` : null;
 }
 
 const REPEAT_OPTIONS: { label: string; value: string }[] = [
@@ -226,6 +264,39 @@ function Editor({ r, categories, onPatch, onDelete, onOpen }: Props) {
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
+        <span className="inline-flex items-center gap-1 text-xs font-medium text-neutral-500">
+          <TimerIcon width={14} height={14} /> Timer
+        </span>
+        {TIMER_PRESETS.map((m) => (
+          <QuickBtn key={m} onClick={() => onPatch({ timerSeconds: m * 60 })}>{m < 60 ? `${m}m` : `${m / 60}h`}</QuickBtn>
+        ))}
+        <form
+          className="inline-flex items-center gap-1"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const min = Number(new FormData(e.currentTarget).get("min"));
+            if (min > 0) onPatch({ timerSeconds: Math.round(min * 60) });
+            e.currentTarget.reset();
+          }}
+        >
+          <input name="min" type="number" min="1" step="any" inputMode="decimal" placeholder="min" aria-label="Timer minutes" className={`${field} w-16`} />
+          <QuickBtn onClick={() => {}} submit>Start</QuickBtn>
+        </form>
+        {hasActiveTimer(r) && <QuickBtn onClick={() => onPatch({ timerSeconds: null })}>Cancel timer</QuickBtn>}
+      </div>
+
+      {r.dueAt && !r.completedAt && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1 text-xs font-medium text-neutral-500">
+            <SnoozeIcon width={14} height={14} /> Snooze
+          </span>
+          {snoozeOptions().map((o) => (
+            <QuickBtn key={o.label} onClick={() => onPatch({ snoozeUntil: o.at.toISOString() })}>{o.label}</QuickBtn>
+          ))}
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center gap-2">
         <select
           value={repeatValue}
           onChange={(e) => {
@@ -288,9 +359,9 @@ function Editor({ r, categories, onPatch, onDelete, onOpen }: Props) {
   );
 }
 
-function QuickBtn({ children, onClick }: { children: React.ReactNode; onClick: () => void }) {
+function QuickBtn({ children, onClick, submit }: { children: React.ReactNode; onClick: () => void; submit?: boolean }) {
   return (
-    <button onClick={onClick} className="rounded-lg bg-black/5 px-2.5 py-1.5 text-xs font-medium hover:bg-black/10 dark:bg-white/10 dark:hover:bg-white/15">
+    <button type={submit ? "submit" : "button"} onClick={onClick} className="rounded-lg bg-black/5 px-2.5 py-1.5 text-xs font-medium hover:bg-black/10 dark:bg-white/10 dark:hover:bg-white/15">
       {children}
     </button>
   );

@@ -25,6 +25,8 @@ export type Patch = Partial<{
   nagMinutes: number;
   categoryId: string | null;
   completed: boolean;
+  snoozeUntil: string;
+  timerSeconds: number | null;
 }>;
 
 export const api = {

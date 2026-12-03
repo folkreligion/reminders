@@ -10,6 +10,7 @@ import { dayLabel, endOfToday } from "./format";
 import { CalendarIcon, GearIcon, InboxIcon, LogIcon, MenuIcon, PlusIcon, StarIcon, UpcomingIcon } from "./Icons";
 import { QuickAdd } from "./QuickAdd";
 import { ReminderRow } from "./ReminderRow";
+import { ReminderSheet } from "./ReminderSheet";
 
 type View =
   | { kind: "inbox" | "today" | "upcoming" | "calendar" | "logbook" }
@@ -34,6 +35,9 @@ export default function App() {
   const [lingering, setLingering] = useState<Set<string>>(new Set());
   const [drawer, setDrawer] = useState(false);
   const [toast, setToast] = useState<Toast>(null);
+  // Reminder shown full-screen: from a tapped notification, or a timer that just ended.
+  const [sheet, setSheet] = useState<{ id: string; heading?: string } | null>(null);
+  const [alerted, setAlerted] = useState<Set<string>>(new Set());
   const [, setTick] = useState(0);
 
   const refresh = useCallback(async () => {
@@ -66,6 +70,42 @@ export default function App() {
       clearInterval(timer);
     };
   }, [refresh]);
+
+  useEffect(() => {
+    const open = (id: string | null) => {
+      if (!id) return;
+      setSheet({ id });
+      refresh(); // make sure we have it, e.g. if it arrived by email
+    };
+    const params = new URLSearchParams(window.location.search);
+    open(params.get("r"));
+    if (params.has("r")) window.history.replaceState(null, "", window.location.pathname + window.location.hash);
+    const onMsg = (e: MessageEvent) => e.data?.type === "open-reminder" && open(e.data.reminderId);
+    navigator.serviceWorker?.addEventListener("message", onMsg);
+    return () => navigator.serviceWorker?.removeEventListener("message", onMsg);
+  }, [refresh]);
+
+  // While the app is open, alert the moment a timer ends (push can lag up to a minute).
+  const timing = reminders.some((r) => r.timerStartedAt && r.dueAt && !r.completedAt && !alerted.has(r.id + r.dueAt));
+  useEffect(() => {
+    if (!timing) return;
+    const id = setInterval(() => {
+      // Only timers that end now, while you're looking. One that ended while the
+      // app was closed already sent a notification and shows "Time's up" in the list.
+      const now = Date.now();
+      const ended = reminders.find((r) => {
+        if (!r.timerStartedAt || !r.dueAt || r.completedAt || alerted.has(r.id + r.dueAt)) return false;
+        const t = +new Date(r.dueAt);
+        return t <= now && now - t < 5_000;
+      });
+      if (ended) {
+        setAlerted((a) => new Set(a).add(ended.id + ended.dueAt));
+        setSheet({ id: ended.id, heading: "Timer's up" });
+        navigator.vibrate?.([300, 150, 300]);
+      }
+    }, 1000);
+    return () => clearInterval(id);
+  }, [timing, reminders, alerted]);
 
   useEffect(() => {
     if (!toast) return;
@@ -113,6 +153,13 @@ export default function App() {
     const before = reminders.find((r) => r.id === id);
     if (!before) return;
     const optimistic: ReminderDTO = { ...before, ...stripCompleted(p) };
+    if (p.snoozeUntil) Object.assign(optimistic, { dueAt: p.snoozeUntil, allDay: false, snoozedFrom: before.snoozedFrom ?? before.dueAt });
+    if (p.timerSeconds) {
+      const now = Date.now();
+      Object.assign(optimistic, { dueAt: new Date(now + p.timerSeconds * 1000).toISOString(), allDay: false, timerStartedAt: new Date(now).toISOString(), snoozedFrom: null });
+    }
+    if (p.timerSeconds === null) optimistic.timerStartedAt = null;
+    if (p.snoozeUntil) setToast({ msg: `Snoozed until ${format(new Date(p.snoozeUntil), "EEE h:mm a")}` });
     if (p.completed !== undefined) optimistic.completedAt = p.completed ? new Date().toISOString() : null;
     setReminders((rs) => rs.map((r) => (r.id === id ? optimistic : r)));
 
@@ -362,6 +409,26 @@ export default function App() {
         </div>
       </main>
 
+      {sheet && (() => {
+        const r = reminders.find((x) => x.id === sheet.id);
+        if (!r) return null;
+        return (
+          <ReminderSheet
+            r={r}
+            heading={sheet.heading}
+            onClose={() => setSheet(null)}
+            onDone={() => {
+              setSheet(null);
+              patch(r.id, { completed: true });
+            }}
+            onSnooze={(at) => {
+              setSheet(null);
+              patch(r.id, { snoozeUntil: at.toISOString() });
+            }}
+          />
+        );
+      })()}
+
       {toast && (
         <div className="fixed inset-x-0 bottom-32 z-50 flex justify-center px-4 md:bottom-8" role="status">
           <div className="flex items-center gap-3 rounded-xl bg-neutral-900 px-4 py-2.5 text-sm text-white shadow-lg dark:bg-neutral-100 dark:text-neutral-900">
@@ -407,7 +474,7 @@ function List({
 }
 
 function stripCompleted(p: Patch) {
-  const { completed: _c, ...rest } = p; // eslint-disable-line @typescript-eslint/no-unused-vars
+  const { completed: _c, snoozeUntil: _s, timerSeconds: _t, ...rest } = p; // eslint-disable-line @typescript-eslint/no-unused-vars
   return rest;
 }
 

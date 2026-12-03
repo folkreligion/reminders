@@ -82,3 +82,32 @@ test("the 15th this month, the 1st next month", () => {
   assert.equal(p("pay card on the 15th").title, "Pay card");
   assert.equal(local(p("the 1st: rent").dueAt), "1/1/27, 9:00 AM");
 });
+
+test("timers", () => {
+  const t1 = p("pasta timer 12 min");
+  assert.equal(t1.title, "Pasta");
+  assert.equal(t1.timer, true);
+  assert.equal(t1.dueAt!.getTime() - now.getTime(), 12 * 60_000);
+
+  const t2 = p("timer 1h30m laundry #home");
+  assert.equal(t2.title, "Laundry");
+  assert.equal(t2.categoryTag, "home");
+  assert.equal(t2.dueAt!.getTime() - now.getTime(), 90 * 60_000);
+
+  const t3 = p("20 minute timer for the oven");
+  assert.equal(t3.title, "The oven");
+  assert.equal(t3.dueAt!.getTime() - now.getTime(), 20 * 60_000);
+
+  const t4 = p("timer 45s");
+  assert.equal(t4.title, "Timer");
+  assert.equal(t4.dueAt!.getTime() - now.getTime(), 45_000);
+
+  const t5 = p("timer 1 hour and 15 minutes !nag");
+  assert.equal(t5.nag, true);
+  assert.equal(t5.dueAt!.getTime() - now.getTime(), 75 * 60_000);
+
+  // "timer" with no duration is just a word
+  assert.equal(p("buy kitchen timer").timer, false);
+  // durations without "timer" stay normal reminders
+  assert.equal(p("check oven in 20 minutes").timer, false);
+});

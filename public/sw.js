@@ -45,10 +45,18 @@ self.addEventListener("notificationclick", (event) => {
   if (reminderId && event.action === "snooze")
     return event.waitUntil(patch({ dueAt: new Date(Date.now() + 3600_000).toISOString(), allDay: false }));
 
+  // Open (or switch the open app to) this reminder, where Done and Snooze are.
+  const target = new URL(url || "/", self.location.origin).href;
   event.waitUntil(
-    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
-      for (const c of list) if ("focus" in c) return c.focus();
-      return self.clients.openWindow(url || "/");
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(async (list) => {
+      for (const c of list) {
+        if ("focus" in c) {
+          await c.focus();
+          c.postMessage({ type: "open-reminder", reminderId });
+          return;
+        }
+      }
+      return self.clients.openWindow(target);
     }),
   );
 });

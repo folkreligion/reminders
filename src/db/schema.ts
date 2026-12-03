@@ -57,6 +57,10 @@ export const reminders = pgTable(
     nagMinutes: integer("nag_minutes").notNull().default(15),
     notifiedAt: ts("notified_at"),
     completedAt: ts("completed_at"),
+    // Set when a countdown timer was started; dueAt is when it ends.
+    timerStartedAt: ts("timer_started_at"),
+    // When snoozed: the time it was originally due, so repeats stay on schedule.
+    snoozedFrom: ts("snoozed_from"),
     // For repeating reminders: the occurrence this one was created from.
     previousId: uuid("previous_id"),
     source: text("source").notNull().default("app"),

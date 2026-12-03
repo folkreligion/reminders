@@ -1,5 +1,6 @@
 import * as chrono from "chrono-node";
 import { TZDate } from "@date-fns/tz";
+import { findDuration } from "./duration";
 import type { Freq, Recurrence } from "./recurrence";
 
 export type ParsedReminder = {
@@ -10,6 +11,8 @@ export type ParsedReminder = {
   nag: boolean;
   /** Category named with #tag, as typed (without the #). */
   categoryTag: string | null;
+  /** True for "pasta timer 12 min": dueAt is now + the duration, shown as a countdown. */
+  timer: boolean;
 };
 
 /** Reminders with a date but no time fire at this hour. */
@@ -94,6 +97,18 @@ export function parseReminder(
     text = text.replace(NAG, " ");
   }
 
+  // "timer 20m pasta", "pasta timer 12 min", "20 minute timer for laundry"
+  const TIMER = /\btimer\b/i;
+  if (TIMER.test(text)) {
+    const d = findDuration(text);
+    if (d) {
+      const rest = (text.slice(0, d.index) + " " + text.slice(d.index + d.length)).replace(TIMER, " ").replace(/\s+for\s+/i, " ");
+      let title = tidy(rest);
+      if (!title) title = "Timer";
+      return { title, dueAt: new Date(now.getTime() + d.ms), allDay: false, recurrence: null, nag, categoryTag, timer: true };
+    }
+  }
+
   let recurrence: Recurrence | null = null;
   for (const rule of RULES) {
     const m = text.match(rule.re);
@@ -152,5 +167,5 @@ export function parseReminder(
   let title = tidy(text);
   if (!title) title = tidy(input.replace(PREFIX, "")) || input.trim();
 
-  return { title, dueAt, allDay, recurrence, nag, categoryTag };
+  return { title, dueAt, allDay, recurrence, nag, categoryTag, timer: false };
 }

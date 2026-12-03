@@ -23,6 +23,8 @@ export function toDTO(r: Reminder): ReminderDTO {
     nagMinutes: r.nagMinutes,
     completedAt: r.completedAt?.toISOString() ?? null,
     source: r.source,
+    timerStartedAt: r.timerStartedAt?.toISOString() ?? null,
+    snoozedFrom: r.snoozedFrom?.toISOString() ?? null,
     createdAt: r.createdAt.toISOString(),
   };
 }
@@ -91,6 +93,7 @@ export async function createFromText(
       allDay: parsed.allDay,
       recurrence: parsed.recurrence,
       nag: parsed.nag,
+      timerStartedAt: parsed.timer ? new Date() : null,
       source: opts.source ?? "app",
     })
     .returning();
@@ -136,6 +139,10 @@ export type ReminderPatch = Partial<{
   nagMinutes: number;
   categoryId: string | null;
   completed: boolean;
+  /** Push the due time to this moment without moving the repeat schedule. */
+  snoozeUntil: string;
+  /** Start a countdown of this many seconds from now, or null to cancel it. */
+  timerSeconds: number | null;
 }>;
 
 export async function updateReminder(user: User, id: string, patch: ReminderPatch) {
@@ -153,8 +160,33 @@ export async function updateReminder(user: User, id: string, patch: ReminderPatc
   if (patch.nagMinutes !== undefined) set.nagMinutes = Math.min(24 * 60, Math.max(1, Math.round(patch.nagMinutes)));
   if (patch.categoryId !== undefined) set.categoryId = patch.categoryId;
   if (patch.dueAt !== undefined) {
+    // Choosing a new time by hand replaces any timer or snooze.
     set.dueAt = patch.dueAt ? new Date(patch.dueAt) : null;
     set.notifiedAt = null; // new time → notify again
+    set.timerStartedAt = null;
+    set.snoozedFrom = null;
+  }
+  if (patch.timerSeconds !== undefined) {
+    const now = new Date();
+    if (patch.timerSeconds === null) {
+      set.timerStartedAt = null;
+    } else {
+      set.timerStartedAt = now;
+      set.dueAt = new Date(now.getTime() + Math.round(patch.timerSeconds) * 1000);
+      set.allDay = false;
+      set.notifiedAt = null;
+      set.snoozedFrom = null;
+    }
+  }
+  if (patch.snoozeUntil !== undefined) {
+    const until = new Date(patch.snoozeUntil);
+    // Remember the original time once, so repeats stay on schedule.
+    set.snoozedFrom = current.snoozedFrom ?? current.dueAt ?? null;
+    set.dueAt = until;
+    set.allDay = false;
+    set.notifiedAt = null;
+    // A snoozed timer counts down again to the new time.
+    if (current.timerStartedAt) set.timerStartedAt = new Date();
   }
 
   let spawned: Reminder | null = null;
@@ -162,7 +194,9 @@ export async function updateReminder(user: User, id: string, patch: ReminderPatc
     if (patch.completed === true && !current.completedAt) {
       set.completedAt = new Date();
       const rec = set.recurrence !== undefined ? set.recurrence : current.recurrence;
-      const due = set.dueAt !== undefined ? set.dueAt : current.dueAt;
+      // A snoozed repeat continues from when it was originally due.
+      const snoozedFrom = set.snoozedFrom !== undefined ? set.snoozedFrom : current.snoozedFrom;
+      const due = snoozedFrom ?? (set.dueAt !== undefined ? set.dueAt : current.dueAt);
       if (rec && due) {
         [spawned] = await tx
           .insert(reminders)
