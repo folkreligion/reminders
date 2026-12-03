@@ -1,36 +1,72 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Reminders
 
-## Getting Started
+A reminder app that works on your phone and computer. Send reminders to an inbox from anywhere (by typing, Siri, email or text message), written in plain English:
 
-First, run the development server:
-
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+```
+call dentist tomorrow 9am #health
+pay rent on the 1st every month #home !nag
+water plants every 3 days
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+- **Inbox:** anything without a `#category` lands here. Tap the folder icon (or swipe left on a phone) to file it.
+- **`#category`:** files it automatically. Partial names work (`#groc` → Groceries), and a new tag creates a new category.
+- **Dates and times** in plain English. A date with no time reminds you at 9 AM.
+- **Repeats:** `daily`, `weekdays`, `every monday`, `every 2 weeks`, `monthly`, `on the 15th every month`, `yearly`.
+- **`!nag`:** keeps notifying (every 15 min by default) until you mark it done. Off unless you ask for it.
+- **Views:** Inbox, Today, Upcoming, Calendar (shows future repeats), categories, and a Logbook of completed reminders.
+- **Swipe on a phone:** right = done, left = move.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Run it locally
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+npm install
+npm run dev
+```
 
-## Learn More
+Open http://localhost:3000 and create an account. Locally the data lives in `.data/` (an embedded Postgres), so there's nothing else to set up.
 
-To learn more about Next.js, take a look at the following resources:
+`npm test` runs the parser tests.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Put it online (about 20 minutes, all free tiers)
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+1. **Database:** create a Postgres database at [Neon](https://neon.tech) (or Supabase) and copy its connection string.
+2. **Hosting:** import this repo at [Vercel](https://vercel.com/new) and set the environment variables from `.env.example`:
+   - `DATABASE_URL`: the connection string from step 1
+   - `AUTH_SECRET`: run `openssl rand -base64 32`
+   - `CRON_SECRET`: any long random string
+   - `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`: run `npm run vapid:keys`
+   - `VAPID_SUBJECT`: `mailto:` plus your email
 
-## Deploy on Vercel
+   Deploy. Database tables are created automatically during the build.
+3. **Make your account**, then set `ALLOW_SIGNUPS=false` in Vercel and redeploy.
+4. **Notification timer:** Vercel's free plan only runs scheduled jobs once a day, so use [cron-job.org](https://cron-job.org) (free) to call this every minute:
+   `https://YOUR-APP.vercel.app/api/cron/dispatch?key=YOUR_CRON_SECRET`
+5. **On your iPhone:** open the site in Safari → Share → **Add to Home Screen**. Open it from the home screen → Settings → **Notifications: Turn on**. Do the same in your computer's browser if you want reminders there too.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+### Siri / Shortcuts
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Settings → *Add reminders from anywhere* has your private link and step-by-step instructions for a Shortcut. With it you can say "Hey Siri, add reminder", speak, and it lands in your inbox.
+
+### Email and texting
+
+1. Create a free [Postmark](https://postmarkapp.com) account, open your server's **Inbound** stream, and copy its inbound address (like `abc123@inbound.postmarkapp.com`).
+2. Set the inbound **webhook URL** to `https://YOUR-APP.vercel.app/api/inbound/email`.
+3. Set `INBOUND_EMAIL_ADDRESS` in Vercel to that address and redeploy.
+
+Settings then shows your personal address. Save it as a contact on your phone. You can email it, or **text it from Messages** (most US carriers deliver texts to email addresses). The email subject (or a text's first line) becomes the reminder, and the rest becomes notes.
+
+## How it's built
+
+- Next.js 15 (App Router) + Tailwind, installable as a PWA (`public/sw.js` handles notifications)
+- Postgres via Drizzle ORM (`src/db/schema.ts`, migrations in `drizzle/`)
+- Natural-language parsing: `src/lib/parse.ts` (chrono-node + rules for tags, repeats, nag)
+- Ways in: `/api/reminders` (app), `/api/capture` (Siri/Shortcuts), `/api/inbound/email` (Postmark)
+- Notifications: `/api/cron/dispatch` sends Web Push for due reminders and repeats for nagging ones
+
+After changing `src/db/schema.ts`, run `npm run db:generate` to create a migration.
+
+## Not built yet
+
+- Location-based reminders (planned for the native iPhone app)
+- A real phone number to text (Twilio)
+- AI fallback for messier phrasing and category suggestions

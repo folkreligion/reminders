@@ -1,0 +1,206 @@
+import "server-only";
+import { and, asc, eq, gte, isNull, or, sql } from "drizzle-orm";
+import { getDb, schema } from "@/db";
+import type { Category, Reminder, User } from "@/db/schema";
+import { parseReminder } from "./parse";
+import { nextOccurrence, type Recurrence } from "./recurrence";
+import type { CategoryDTO, ReminderDTO } from "./types";
+
+const { reminders, categories } = schema;
+
+export const PALETTE = ["#2563eb", "#16a34a", "#db2777", "#ea580c", "#7c3aed", "#0891b2", "#ca8a04", "#dc2626"];
+
+export function toDTO(r: Reminder): ReminderDTO {
+  return {
+    id: r.id,
+    categoryId: r.categoryId,
+    title: r.title,
+    notes: r.notes,
+    dueAt: r.dueAt?.toISOString() ?? null,
+    allDay: r.allDay,
+    recurrence: r.recurrence ?? null,
+    nag: r.nag,
+    nagMinutes: r.nagMinutes,
+    completedAt: r.completedAt?.toISOString() ?? null,
+    source: r.source,
+    createdAt: r.createdAt.toISOString(),
+  };
+}
+
+export function categoryDTO(c: Category): CategoryDTO {
+  return { id: c.id, name: c.name, color: c.color, position: c.position };
+}
+
+export async function listCategories(userId: string) {
+  const db = await getDb();
+  return db
+    .select()
+    .from(categories)
+    .where(eq(categories.userId, userId))
+    .orderBy(asc(categories.position), asc(categories.createdAt));
+}
+
+export async function createCategory(userId: string, name: string) {
+  const db = await getDb();
+  const existing = await listCategories(userId);
+  const [c] = await db
+    .insert(categories)
+    .values({
+      userId,
+      name: name.trim().slice(0, 60),
+      color: PALETTE[existing.length % PALETTE.length],
+      position: existing.length,
+    })
+    .returning();
+  return c;
+}
+
+/**
+ * Match a #tag to a category: exact name first, then a name starting with the
+ * tag (#groc → Groceries), ignoring case, spaces and dashes. Unknown tags
+ * create a new category.
+ */
+export async function resolveCategoryTag(userId: string, tag: string) {
+  const norm = (s: string) => s.toLowerCase().replace(/[\s_-]+/g, "");
+  const t = norm(tag);
+  const all = await listCategories(userId);
+  const hit = all.find((c) => norm(c.name) === t) ?? all.find((c) => norm(c.name).startsWith(t));
+  if (hit) return hit;
+  const pretty = tag.replace(/[_-]+/g, " ").replace(/^./, (ch) => ch.toUpperCase());
+  return createCategory(userId, pretty);
+}
+
+export async function createFromText(
+  user: User,
+  text: string,
+  opts: { source?: string; categoryId?: string | null; notes?: string } = {},
+) {
+  const parsed = parseReminder(text, { timezone: user.timezone });
+  let categoryId = opts.categoryId ?? null;
+  if (parsed.categoryTag) categoryId = (await resolveCategoryTag(user.id, parsed.categoryTag)).id;
+  if (categoryId) await assertCategory(user.id, categoryId);
+  const db = await getDb();
+  const [r] = await db
+    .insert(reminders)
+    .values({
+      userId: user.id,
+      categoryId,
+      title: parsed.title.slice(0, 500),
+      notes: (opts.notes ?? "").slice(0, 5000),
+      dueAt: parsed.dueAt,
+      allDay: parsed.allDay,
+      recurrence: parsed.recurrence,
+      nag: parsed.nag,
+      source: opts.source ?? "app",
+    })
+    .returning();
+  return r;
+}
+
+async function assertCategory(userId: string, categoryId: string) {
+  const db = await getDb();
+  const [c] = await db
+    .select({ id: categories.id })
+    .from(categories)
+    .where(and(eq(categories.id, categoryId), eq(categories.userId, userId)));
+  if (!c) throw new Error("Unknown category");
+}
+
+/** Open reminders plus anything completed in the last 30 days. */
+export async function listReminders(userId: string) {
+  const db = await getDb();
+  const since = new Date(Date.now() - 30 * 86400_000);
+  return db
+    .select()
+    .from(reminders)
+    .where(and(eq(reminders.userId, userId), or(isNull(reminders.completedAt), gte(reminders.completedAt, since))))
+    .orderBy(sql`${reminders.dueAt} asc nulls last`, asc(reminders.createdAt));
+}
+
+export async function getReminder(userId: string, id: string) {
+  const db = await getDb();
+  const [r] = await db
+    .select()
+    .from(reminders)
+    .where(and(eq(reminders.id, id), eq(reminders.userId, userId)));
+  return r ?? null;
+}
+
+export type ReminderPatch = Partial<{
+  title: string;
+  notes: string;
+  dueAt: string | null;
+  allDay: boolean;
+  recurrence: Recurrence | null;
+  nag: boolean;
+  nagMinutes: number;
+  categoryId: string | null;
+  completed: boolean;
+}>;
+
+export async function updateReminder(user: User, id: string, patch: ReminderPatch) {
+  const db = await getDb();
+  const current = await getReminder(user.id, id);
+  if (!current) return null;
+  if (patch.categoryId) await assertCategory(user.id, patch.categoryId);
+
+  const set: Partial<typeof reminders.$inferInsert> = { updatedAt: new Date() };
+  if (patch.title !== undefined) set.title = patch.title.trim().slice(0, 500) || current.title;
+  if (patch.notes !== undefined) set.notes = patch.notes.slice(0, 5000);
+  if (patch.allDay !== undefined) set.allDay = patch.allDay;
+  if (patch.recurrence !== undefined) set.recurrence = patch.recurrence;
+  if (patch.nag !== undefined) set.nag = patch.nag;
+  if (patch.nagMinutes !== undefined) set.nagMinutes = Math.min(24 * 60, Math.max(1, Math.round(patch.nagMinutes)));
+  if (patch.categoryId !== undefined) set.categoryId = patch.categoryId;
+  if (patch.dueAt !== undefined) {
+    set.dueAt = patch.dueAt ? new Date(patch.dueAt) : null;
+    set.notifiedAt = null; // new time → notify again
+  }
+
+  let spawned: Reminder | null = null;
+  const updated = await db.transaction(async (tx) => {
+    if (patch.completed === true && !current.completedAt) {
+      set.completedAt = new Date();
+      const rec = set.recurrence !== undefined ? set.recurrence : current.recurrence;
+      const due = set.dueAt !== undefined ? set.dueAt : current.dueAt;
+      if (rec && due) {
+        [spawned] = await tx
+          .insert(reminders)
+          .values({
+            userId: user.id,
+            categoryId: set.categoryId !== undefined ? set.categoryId : current.categoryId,
+            title: set.title ?? current.title,
+            notes: set.notes ?? current.notes,
+            dueAt: nextOccurrence(due, rec, user.timezone),
+            allDay: set.allDay ?? current.allDay,
+            recurrence: rec,
+            nag: set.nag ?? current.nag,
+            nagMinutes: set.nagMinutes ?? current.nagMinutes,
+            previousId: current.id,
+            source: current.source,
+          })
+          .returning();
+      }
+    } else if (patch.completed === false && current.completedAt) {
+      set.completedAt = null;
+      // Undo: remove the next occurrence this completion created, if untouched.
+      await tx
+        .delete(reminders)
+        .where(
+          and(eq(reminders.userId, user.id), eq(reminders.previousId, current.id), isNull(reminders.completedAt)),
+        );
+    }
+    const [u] = await tx.update(reminders).set(set).where(eq(reminders.id, id)).returning();
+    return u;
+  });
+  return { reminder: updated, spawned: spawned as Reminder | null };
+}
+
+export async function deleteReminder(userId: string, id: string) {
+  const db = await getDb();
+  const res = await db
+    .delete(reminders)
+    .where(and(eq(reminders.id, id), eq(reminders.userId, userId)))
+    .returning({ id: reminders.id });
+  return res.length > 0;
+}

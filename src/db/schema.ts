@@ -1,0 +1,85 @@
+import {
+  boolean,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  uuid,
+} from "drizzle-orm/pg-core";
+import type { Recurrence } from "@/lib/recurrence";
+
+const ts = (name: string) => timestamp(name, { withTimezone: true });
+
+export const users = pgTable("users", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  email: text("email").notNull().unique(),
+  passwordHash: text("password_hash").notNull(),
+  timezone: text("timezone").notNull().default("America/New_York"),
+  // Secret used in the capture URL (Siri Shortcut) and inbound email address.
+  inboxToken: text("inbox_token").notNull().unique(),
+  createdAt: ts("created_at").notNull().defaultNow(),
+});
+
+export const categories = pgTable(
+  "categories",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    color: text("color").notNull(),
+    position: integer("position").notNull().default(0),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("categories_user_idx").on(t.userId)],
+);
+
+export const reminders = pgTable(
+  "reminders",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    // null = Inbox
+    categoryId: uuid("category_id").references(() => categories.id, {
+      onDelete: "set null",
+    }),
+    title: text("title").notNull(),
+    notes: text("notes").notNull().default(""),
+    dueAt: ts("due_at"),
+    allDay: boolean("all_day").notNull().default(false),
+    recurrence: jsonb("recurrence").$type<Recurrence>(),
+    nag: boolean("nag").notNull().default(false),
+    nagMinutes: integer("nag_minutes").notNull().default(15),
+    notifiedAt: ts("notified_at"),
+    completedAt: ts("completed_at"),
+    // For repeating reminders: the occurrence this one was created from.
+    previousId: uuid("previous_id"),
+    source: text("source").notNull().default("app"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("reminders_user_idx").on(t.userId, t.completedAt),
+    index("reminders_due_idx").on(t.dueAt),
+  ],
+);
+
+export const pushSubscriptions = pgTable("push_subscriptions", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  endpoint: text("endpoint").notNull().unique(),
+  p256dh: text("p256dh").notNull(),
+  auth: text("auth").notNull(),
+  createdAt: ts("created_at").notNull().defaultNow(),
+});
+
+export type User = typeof users.$inferSelect;
+export type Category = typeof categories.$inferSelect;
+export type Reminder = typeof reminders.$inferSelect;

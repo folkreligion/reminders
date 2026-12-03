@@ -1,0 +1,297 @@
+"use client";
+import { useRef, useState } from "react";
+import { addDays, addHours, startOfDay } from "date-fns";
+import { describeRecurrence, type Freq } from "@/lib/recurrence";
+import type { CategoryDTO, ReminderDTO } from "@/lib/types";
+import type { Patch } from "./api";
+import { CategoryPicker } from "./CategoryPicker";
+import { dueLabel, fromInputs, isOverdue, toInputs } from "./format";
+import { BellIcon, FolderIcon, MailIcon, RepeatIcon, TrashIcon } from "./Icons";
+
+type Props = {
+  r: ReminderDTO;
+  categories: CategoryDTO[];
+  usage: Record<string, number>;
+  showCategory: boolean;
+  open: boolean;
+  onOpen: (open: boolean) => void;
+  onPatch: (patch: Patch) => void;
+  onDelete: () => void;
+  onCreateCategory: (name: string) => Promise<CategoryDTO>;
+};
+
+const SWIPE = 80;
+
+export function ReminderRow(props: Props) {
+  const { r, categories, showCategory, open, onOpen, onPatch } = props;
+  const [picking, setPicking] = useState(false);
+  const [dx, setDx] = useState(0);
+  const start = useRef<{ x: number; y: number; active: boolean } | null>(null);
+
+  const done = !!r.completedAt;
+  const cat = categories.find((c) => c.id === r.categoryId) ?? null;
+  const overdue = !done && isOverdue(r.dueAt, r.allDay);
+
+  // Swipe right = done, swipe left = move (touch only, so desktop clicks stay simple).
+  const onPointerDown = (e: React.PointerEvent) => {
+    if (e.pointerType !== "touch" || open) return;
+    start.current = { x: e.clientX, y: e.clientY, active: false };
+  };
+  const onPointerMove = (e: React.PointerEvent) => {
+    const s = start.current;
+    if (!s) return;
+    const mx = e.clientX - s.x;
+    const my = e.clientY - s.y;
+    if (!s.active) {
+      if (Math.abs(my) > 10) return void (start.current = null);
+      if (Math.abs(mx) > 12) s.active = true;
+    }
+    if (s.active) setDx(Math.max(-140, Math.min(140, mx)));
+  };
+  const onPointerUp = () => {
+    if (start.current?.active) {
+      if (dx > SWIPE) onPatch({ completed: !done });
+      else if (dx < -SWIPE) setPicking(true);
+    }
+    start.current = null;
+    setDx(0);
+  };
+
+  return (
+    <li className="relative">
+      {dx !== 0 && (
+        <div className="absolute inset-0 flex items-center justify-between rounded-xl px-4 text-sm font-medium text-white">
+          <span className={`absolute inset-0 rounded-xl ${dx > 0 ? "bg-green-600" : "bg-blue-600"}`} />
+          <span className="relative">{dx > 0 ? (done ? "Not done" : "Done") : ""}</span>
+          <span className="relative">{dx < 0 ? "Move" : ""}</span>
+        </div>
+      )}
+      <div
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
+        style={{ transform: dx ? `translateX(${dx}px)` : undefined, touchAction: "pan-y" }}
+        className={`relative rounded-xl bg-white transition-shadow dark:bg-neutral-950 ${
+          open ? "my-2 shadow-lg ring-1 ring-black/5 dark:ring-white/10" : ""
+        } ${dx ? "" : "transition-transform"}`}
+      >
+        <div className="group flex items-start gap-3 px-2 py-2">
+          <button
+            onClick={() => onPatch({ completed: !done })}
+            aria-label={done ? "Mark not done" : "Mark done"}
+            className={`mt-0.5 grid h-[22px] w-[22px] shrink-0 place-items-center rounded-full border-2 transition ${
+              done ? "border-blue-600 bg-blue-600 text-white" : "border-neutral-300 hover:border-blue-500 dark:border-neutral-600"
+            }`}
+          >
+            {done && (
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.5">
+                <path d="M20 6 9 17l-5-5" />
+              </svg>
+            )}
+          </button>
+          <button className="min-w-0 flex-1 text-left" onClick={() => onOpen(!open)}>
+            <div className={`text-[15px] leading-snug ${done ? "text-neutral-400 line-through" : ""}`}>{r.title}</div>
+            <Meta r={r} cat={showCategory ? cat : null} overdue={overdue} />
+          </button>
+          <div className="relative">
+            <button
+              onClick={() => setPicking((p) => !p)}
+              aria-label="Move to category"
+              title="Move to…"
+              className={`rounded-lg p-1.5 text-neutral-400 hover:bg-black/5 hover:text-neutral-700 dark:hover:bg-white/10 ${
+                r.categoryId ? "md:opacity-0 md:group-hover:opacity-100 md:focus:opacity-100" : ""
+              }`}
+            >
+              <FolderIcon width={16} height={16} />
+            </button>
+            {picking && (
+              <CategoryPicker
+                categories={categories}
+                current={r.categoryId}
+                usage={props.usage}
+                onClose={() => setPicking(false)}
+                onPick={(id) => {
+                  setPicking(false);
+                  onPatch({ categoryId: id });
+                }}
+                onCreate={async (name) => {
+                  const c = await props.onCreateCategory(name);
+                  setPicking(false);
+                  onPatch({ categoryId: c.id });
+                }}
+              />
+            )}
+          </div>
+        </div>
+        {open && <Editor {...props} />}
+      </div>
+    </li>
+  );
+}
+
+function Meta({ r, cat, overdue }: { r: ReminderDTO; cat: CategoryDTO | null; overdue: boolean }) {
+  if (!r.dueAt && !cat && !r.nag && r.source !== "email" && !r.notes) return null;
+  return (
+    <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-neutral-500">
+      {r.dueAt && (
+        <span className={overdue ? "font-medium text-red-600" : ""}>{dueLabel(r.dueAt, r.allDay)}</span>
+      )}
+      {r.recurrence && (
+        <span className="inline-flex items-center gap-0.5" title={describeRecurrence(r.recurrence)}>
+          <RepeatIcon />
+        </span>
+      )}
+      {r.nag && (
+        <span className="inline-flex items-center gap-0.5 text-amber-600" title={`Nags every ${r.nagMinutes} min`}>
+          <BellIcon /> nag
+        </span>
+      )}
+      {r.source === "email" && <MailIcon className="text-neutral-400" />}
+      {cat && (
+        <span className="inline-flex items-center gap-1">
+          <span className="h-1.5 w-1.5 rounded-full" style={{ background: cat.color }} />
+          {cat.name}
+        </span>
+      )}
+      {r.notes && <span className="max-w-[16rem] truncate text-neutral-400">{r.notes.split("\n")[0]}</span>}
+    </div>
+  );
+}
+
+const REPEAT_OPTIONS: { label: string; value: string }[] = [
+  { label: "Doesn't repeat", value: "" },
+  { label: "Every day", value: "daily:1" },
+  { label: "Every weekday", value: "weekdays:1" },
+  { label: "Every week", value: "weekly:1" },
+  { label: "Every 2 weeks", value: "weekly:2" },
+  { label: "Every month", value: "monthly:1" },
+  { label: "Every year", value: "yearly:1" },
+];
+
+function Editor({ r, categories, onPatch, onDelete, onOpen }: Props) {
+  const [title, setTitle] = useState(r.title);
+  const [notes, setNotes] = useState(r.notes);
+  const { date, time } = toInputs(r.dueAt);
+  const repeatValue = r.recurrence ? `${r.recurrence.freq}:${r.recurrence.interval}` : "";
+  const repeatOptions = REPEAT_OPTIONS.some((o) => o.value === repeatValue)
+    ? REPEAT_OPTIONS
+    : [...REPEAT_OPTIONS, { label: describeRecurrence(r.recurrence!), value: repeatValue }];
+
+  const setDue = (d: Date | null, allDay = r.allDay) => onPatch({ dueAt: d ? d.toISOString() : null, allDay });
+  const at9 = (d: Date) => addHours(startOfDay(d), 9);
+
+  const field = "rounded-lg border border-black/10 bg-transparent px-2 py-1.5 text-sm dark:border-white/15";
+
+  return (
+    <div className="space-y-3 border-t border-black/5 px-3 pb-3 pt-3 dark:border-white/10">
+      <input
+        value={title}
+        onChange={(e) => setTitle(e.target.value)}
+        onBlur={() => title.trim() && title !== r.title && onPatch({ title })}
+        onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+        className={`${field} w-full text-[15px]`}
+        aria-label="Title"
+      />
+      <textarea
+        value={notes}
+        onChange={(e) => setNotes(e.target.value)}
+        onBlur={() => notes !== r.notes && onPatch({ notes })}
+        placeholder="Notes"
+        rows={2}
+        className={`${field} w-full resize-y`}
+      />
+
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          type="date"
+          value={date}
+          onChange={(e) => onPatch({ dueAt: fromInputs(e.target.value, r.allDay ? "09:00" : time), allDay: r.allDay || !time })}
+          className={field}
+          aria-label="Date"
+        />
+        {date && (
+          <input
+            type="time"
+            value={r.allDay ? "" : time}
+            onChange={(e) => onPatch({ dueAt: fromInputs(date, e.target.value || "09:00"), allDay: !e.target.value })}
+            className={field}
+            aria-label="Time"
+          />
+        )}
+        <QuickBtn onClick={() => setDue(at9(new Date()), true)}>Today</QuickBtn>
+        <QuickBtn onClick={() => setDue(at9(addDays(new Date(), 1)), true)}>Tomorrow</QuickBtn>
+        {r.dueAt && <QuickBtn onClick={() => setDue(addHours(new Date(), 1), false)}>In 1 hr</QuickBtn>}
+        {r.dueAt && <QuickBtn onClick={() => setDue(null)}>No date</QuickBtn>}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <select
+          value={repeatValue}
+          onChange={(e) => {
+            const [freq, n] = e.target.value.split(":");
+            onPatch({
+              recurrence: freq ? { freq: freq as Freq, interval: Number(n) } : null,
+              ...(freq && !r.dueAt ? { dueAt: at9(addDays(new Date(), 1)).toISOString(), allDay: true } : {}),
+            });
+          }}
+          className={field}
+          aria-label="Repeat"
+        >
+          {repeatOptions.map((o) => (
+            <option key={o.value} value={o.value}>{o.label}</option>
+          ))}
+        </select>
+
+        <label className={`${field} flex cursor-pointer items-center gap-2`}>
+          <input type="checkbox" checked={r.nag} onChange={(e) => onPatch({ nag: e.target.checked })} />
+          Nag until done
+        </label>
+        {r.nag && (
+          <select
+            value={r.nagMinutes}
+            onChange={(e) => onPatch({ nagMinutes: Number(e.target.value) })}
+            className={field}
+            aria-label="Nag interval"
+          >
+            {[5, 10, 15, 30, 60, 120].map((m) => (
+              <option key={m} value={m}>every {m < 60 ? `${m} min` : `${m / 60} hr`}</option>
+            ))}
+          </select>
+        )}
+
+        <select
+          value={r.categoryId ?? ""}
+          onChange={(e) => onPatch({ categoryId: e.target.value || null })}
+          className={field}
+          aria-label="Category"
+        >
+          <option value="">Inbox</option>
+          {categories.map((c) => (
+            <option key={c.id} value={c.id}>{c.name}</option>
+          ))}
+        </select>
+      </div>
+
+      <div className="flex items-center justify-between pt-1">
+        <button
+          onClick={() => confirm("Delete this reminder?") && onDelete()}
+          className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-sm text-red-600 hover:bg-red-50 dark:hover:bg-red-950"
+        >
+          <TrashIcon width={14} height={14} /> Delete
+        </button>
+        <button onClick={() => onOpen(false)} className="rounded-lg px-3 py-1 text-sm font-medium text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950">
+          Close
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function QuickBtn({ children, onClick }: { children: React.ReactNode; onClick: () => void }) {
+  return (
+    <button onClick={onClick} className="rounded-lg bg-black/5 px-2.5 py-1.5 text-xs font-medium hover:bg-black/10 dark:bg-white/10 dark:hover:bg-white/15">
+      {children}
+    </button>
+  );
+}

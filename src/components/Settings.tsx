@@ -1,0 +1,350 @@
+"use client";
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+import { PALETTE_CLIENT } from "./palette";
+import type { CategoryDTO } from "@/lib/types";
+import { api } from "./api";
+import { ChevronLeft, TrashIcon } from "./Icons";
+
+type Me = {
+  email: string;
+  timezone: string;
+  captureUrl: string;
+  inboxEmail: string | null;
+  vapidPublicKey: string | null;
+};
+
+export default function Settings() {
+  const [me, setMe] = useState<Me | null>(null);
+  const [cats, setCats] = useState<CategoryDTO[]>([]);
+
+  const load = useCallback(async () => {
+    const [m, c] = await Promise.all([fetch("/api/me").then((r) => r.json()), api.categories()]);
+    setMe(m);
+    setCats(c);
+  }, []);
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  if (!me) return <p className="p-10 text-center text-sm text-neutral-400">Loading…</p>;
+
+  return (
+    <main className="mx-auto max-w-2xl px-4 pb-24 pt-[max(1rem,env(safe-area-inset-top))] md:pt-10">
+      <Link href="/" className="-ml-1 inline-flex items-center gap-1 text-sm text-blue-600">
+        <ChevronLeft width={16} height={16} /> Back
+      </Link>
+      <h1 className="mb-6 mt-2 text-3xl font-bold tracking-tight">Settings</h1>
+
+      <Section title="Add reminders from anywhere">
+        <Capture me={me} onRotate={load} />
+      </Section>
+
+      <Section title="Notifications">
+        <Notifications vapidKey={me.vapidPublicKey} />
+      </Section>
+
+      <Section title="Typing shortcuts">
+        <ul className="space-y-1.5 text-sm">
+          <Tip ex="call dentist tomorrow 9am">Dates and times in plain English</Tip>
+          <Tip ex="#work">Files it in a category (#wor works too). A new tag makes a new category</Tip>
+          <Tip ex="every monday, every 2 weeks, on the 1st every month, weekdays">Repeats</Tip>
+          <Tip ex="!nag">Keeps notifying until you mark it done</Tip>
+          <Tip ex="pay rent on the 1st every month #home !nag">All together</Tip>
+        </ul>
+        <p className="mt-3 text-xs text-neutral-500">Without a #category, reminders go to your Inbox. A date with no time reminds you at 9 AM.</p>
+      </Section>
+
+      <Section title="Categories">
+        <Categories cats={cats} setCats={setCats} />
+      </Section>
+
+      <Section title="Account">
+        <TimeZone current={me.timezone} onSaved={load} />
+        <div className="mt-4 flex items-center justify-between text-sm">
+          <span className="text-neutral-500">Signed in as {me.email}</span>
+          <button
+            className="rounded-lg px-3 py-1.5 font-medium text-red-600 hover:bg-red-50 dark:hover:bg-red-950"
+            onClick={async () => {
+              await fetch("/api/auth/logout", { method: "POST" });
+              window.location.href = "/login";
+            }}
+          >
+            Sign out
+          </button>
+        </div>
+      </Section>
+    </main>
+  );
+}
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="mb-8">
+      <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-neutral-400">{title}</h2>
+      <div className="rounded-2xl border border-black/10 p-4 dark:border-white/10">{children}</div>
+    </section>
+  );
+}
+
+function Tip({ ex, children }: { ex: string; children: React.ReactNode }) {
+  return (
+    <li>
+      <code className="rounded bg-black/5 px-1.5 py-0.5 text-[13px] dark:bg-white/10">{ex}</code>
+      <span className="ml-2 text-neutral-500">{children}</span>
+    </li>
+  );
+}
+
+function Copy({ value }: { value: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <div className="flex items-center gap-2">
+      <code className="min-w-0 flex-1 truncate rounded-lg bg-black/5 px-2 py-1.5 text-xs dark:bg-white/10">{value}</code>
+      <button
+        className="shrink-0 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white"
+        onClick={async () => {
+          await navigator.clipboard.writeText(value);
+          setDone(true);
+          setTimeout(() => setDone(false), 1500);
+        }}
+      >
+        {done ? "Copied" : "Copy"}
+      </button>
+    </div>
+  );
+}
+
+function Capture({ me, onRotate }: { me: Me; onRotate: () => void }) {
+  return (
+    <div className="space-y-5 text-sm">
+      <div>
+        <h3 className="font-semibold">Siri &amp; Shortcuts (iPhone)</h3>
+        <p className="mb-2 mt-1 text-neutral-500">
+          Say “Hey Siri, add reminder” or tap a home-screen button, speak or type, and it lands in your inbox.
+        </p>
+        <Copy value={me.captureUrl} />
+        <details className="mt-2 text-neutral-600 dark:text-neutral-400">
+          <summary className="cursor-pointer font-medium text-blue-600">How to set up the Shortcut</summary>
+          <ol className="ml-5 mt-2 list-decimal space-y-1.5">
+            <li>Copy the link above. Open the <b>Shortcuts</b> app and tap <b>+</b>.</li>
+            <li>Add the action <b>Dictate Text</b> (or <b>Ask for Input</b> if you’d rather type).</li>
+            <li>
+              Add <b>Get Contents of URL</b>. Paste the link as the URL. Tap the arrow: Method <b>POST</b>, Request
+              Body <b>JSON</b>, add a field with key <code>text</code> and choose the <b>Dictated Text</b> as its value.
+            </li>
+            <li>Add <b>Get Dictionary Value</b> for key <code>message</code>, then <b>Show Notification</b> with it, so you can see what was added.</li>
+            <li>Name the shortcut something you’ll say, like “Add reminder”. Tap the share icon to add it to your Home Screen too.</li>
+          </ol>
+        </details>
+      </div>
+
+      <div>
+        <h3 className="font-semibold">Email or text</h3>
+        {me.inboxEmail ? (
+          <>
+            <p className="mb-2 mt-1 text-neutral-500">
+              Send an email here, or text it from Messages (save it as a contact). The subject or first line becomes the reminder.
+            </p>
+            <Copy value={me.inboxEmail} />
+          </>
+        ) : (
+          <p className="mt-1 text-neutral-500">
+            Not set up on the server yet. Once an inbound email address is configured (see README), your personal address appears here.
+          </p>
+        )}
+      </div>
+
+      <button
+        className="text-xs text-neutral-500 underline"
+        onClick={async () => {
+          if (!confirm("Make a new private link and email address? The old ones (and any Shortcut using them) stop working.")) return;
+          await fetch("/api/me/rotate-token", { method: "POST" });
+          onRotate();
+        }}
+      >
+        Reset link &amp; address
+      </button>
+    </div>
+  );
+}
+
+function urlB64ToUint8Array(base64: string) {
+  const padding = "=".repeat((4 - (base64.length % 4)) % 4);
+  const raw = atob((base64 + padding).replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+}
+
+function Notifications({ vapidKey }: { vapidKey: string | null }) {
+  const [state, setState] = useState<"unsupported" | "needs-install" | "off" | "on" | "denied" | "loading">("loading");
+  const [msg, setMsg] = useState("");
+
+  useEffect(() => {
+    (async () => {
+      const ios = /iPad|iPhone|iPod/.test(navigator.userAgent);
+      const standalone = window.matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone;
+      if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+        return setState(ios && !standalone ? "needs-install" : "unsupported");
+      }
+      if (Notification.permission === "denied") return setState("denied");
+      const reg = await navigator.serviceWorker.ready;
+      setState((await reg.pushManager.getSubscription()) ? "on" : "off");
+    })();
+  }, []);
+
+  async function enable() {
+    if (!vapidKey) return setMsg("Push isn't set up on the server yet (VAPID keys missing; see README).");
+    const perm = await Notification.requestPermission();
+    if (perm !== "granted") return setState(perm === "denied" ? "denied" : "off");
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlB64ToUint8Array(vapidKey) });
+    const res = await fetch("/api/push/subscribe", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(sub) });
+    if (res.ok) {
+      setState("on");
+      setMsg("");
+    } else setMsg("Couldn't save this device. Try again.");
+  }
+
+  async function disable() {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    if (sub) {
+      await fetch("/api/push/subscribe", { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ endpoint: sub.endpoint }) });
+      await sub.unsubscribe();
+    }
+    setState("off");
+  }
+
+  async function test() {
+    const res = await fetch("/api/push/test", { method: "POST" });
+    const data = await res.json();
+    setMsg(res.ok ? (data.sent ? "Sent! It should appear in a few seconds." : "No devices are subscribed.") : data.error);
+  }
+
+  return (
+    <div className="text-sm">
+      {state === "needs-install" && (
+        <p className="text-neutral-600 dark:text-neutral-400">
+          On iPhone, notifications only work from the installed app. In Safari, tap <b>Share</b> → <b>Add to Home Screen</b>, open it from your home screen, then come back here.
+        </p>
+      )}
+      {state === "unsupported" && <p className="text-neutral-500">This browser doesn’t support notifications.</p>}
+      {state === "denied" && <p className="text-neutral-500">Notifications are blocked. Allow them for this site in your browser or phone settings.</p>}
+      {(state === "off" || state === "on") && (
+        <div className="flex flex-wrap items-center gap-3">
+          <span>{state === "on" ? "On for this device." : "Off for this device."}</span>
+          {state === "off" ? (
+            <button onClick={enable} className="rounded-lg bg-blue-600 px-3 py-1.5 font-medium text-white">Turn on</button>
+          ) : (
+            <>
+              <button onClick={test} className="rounded-lg bg-black/5 px-3 py-1.5 font-medium dark:bg-white/10">Send a test</button>
+              <button onClick={disable} className="rounded-lg px-3 py-1.5 text-neutral-500">Turn off</button>
+            </>
+          )}
+        </div>
+      )}
+      {msg && <p className="mt-2 text-neutral-500">{msg}</p>}
+      <p className="mt-3 text-xs text-neutral-500">Turn it on for each device you want reminders on (phone, laptop).</p>
+    </div>
+  );
+}
+
+function Categories({ cats, setCats }: { cats: CategoryDTO[]; setCats: (c: CategoryDTO[]) => void }) {
+  const [name, setName] = useState("");
+  const update = async (c: CategoryDTO, patch: Partial<CategoryDTO>) => {
+    setCats(cats.map((x) => (x.id === c.id ? { ...x, ...patch } : x)));
+    await api.updateCategory(c.id, patch);
+  };
+  const move = async (i: number, dir: -1 | 1) => {
+    const j = i + dir;
+    if (j < 0 || j >= cats.length) return;
+    const next = [...cats];
+    [next[i], next[j]] = [next[j], next[i]];
+    const withPos = next.map((c, k) => ({ ...c, position: k }));
+    setCats(withPos);
+    await Promise.all(withPos.map((c) => api.updateCategory(c.id, { position: c.position })));
+  };
+  return (
+    <div className="space-y-2">
+      {cats.map((c, i) => (
+        <div key={c.id} className="flex items-center gap-2">
+          <select
+            aria-label="Color"
+            value={c.color}
+            onChange={(e) => update(c, { color: e.target.value })}
+            className="h-6 w-6 cursor-pointer appearance-none rounded-full border-0 text-transparent"
+            style={{ background: c.color }}
+          >
+            {PALETTE_CLIENT.map((p) => (
+              <option key={p} value={p} style={{ background: p }}>{p}</option>
+            ))}
+          </select>
+          <input
+            defaultValue={c.name}
+            onBlur={(e) => e.target.value.trim() && e.target.value !== c.name && update(c, { name: e.target.value.trim() })}
+            className="min-w-0 flex-1 rounded-lg border border-transparent bg-transparent px-2 py-1 text-sm hover:border-black/10 focus:border-blue-500 focus:outline-none dark:hover:border-white/15"
+          />
+          <button aria-label="Move up" onClick={() => move(i, -1)} className="px-1 text-neutral-400 hover:text-neutral-700">↑</button>
+          <button aria-label="Move down" onClick={() => move(i, 1)} className="px-1 text-neutral-400 hover:text-neutral-700">↓</button>
+          <button
+            aria-label={`Delete ${c.name}`}
+            onClick={async () => {
+              if (!confirm(`Delete “${c.name}”? Its reminders move to the Inbox.`)) return;
+              setCats(cats.filter((x) => x.id !== c.id));
+              await api.removeCategory(c.id);
+            }}
+            className="p-1 text-neutral-400 hover:text-red-600"
+          >
+            <TrashIcon width={15} height={15} />
+          </button>
+        </div>
+      ))}
+      <form
+        className="flex gap-2 pt-2"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (!name.trim()) return;
+          const c = await api.addCategory(name.trim());
+          setCats([...cats, c]);
+          setName("");
+        }}
+      >
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="New category"
+          className="min-w-0 flex-1 rounded-lg border border-black/10 bg-transparent px-2 py-1.5 text-sm dark:border-white/15"
+        />
+        <button className="rounded-lg bg-black/5 px-3 py-1.5 text-sm font-medium dark:bg-white/10">Add</button>
+      </form>
+    </div>
+  );
+}
+
+function TimeZone({ current, onSaved }: { current: string; onSaved: () => void }) {
+  const device = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const zones = (Intl as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.("timeZone") ?? [current];
+  const save = async (tz: string) => {
+    await fetch("/api/me", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ timezone: tz }) });
+    onSaved();
+  };
+  return (
+    <div className="text-sm">
+      <label className="flex flex-wrap items-center gap-2">
+        <span className="text-neutral-500">Time zone</span>
+        <select value={current} onChange={(e) => save(e.target.value)} className="rounded-lg border border-black/10 bg-transparent px-2 py-1.5 dark:border-white/15">
+          {zones.map((z) => (
+            <option key={z} value={z}>{z.replace(/_/g, " ")}</option>
+          ))}
+        </select>
+      </label>
+      {device !== current && (
+        <p className="mt-2 text-xs text-amber-700 dark:text-amber-400">
+          This device is set to {device}.{" "}
+          <button className="underline" onClick={() => save(device)}>Use that</button>
+        </p>
+      )}
+      <p className="mt-2 text-xs text-neutral-500">Used to read times in reminders sent by email or Siri.</p>
+    </div>
+  );
+}

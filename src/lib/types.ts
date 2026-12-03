@@ -1,0 +1,23 @@
+import type { Recurrence } from "./recurrence";
+
+export type ReminderDTO = {
+  id: string;
+  categoryId: string | null;
+  title: string;
+  notes: string;
+  dueAt: string | null;
+  allDay: boolean;
+  recurrence: Recurrence | null;
+  nag: boolean;
+  nagMinutes: number;
+  completedAt: string | null;
+  source: string;
+  createdAt: string;
+};
+
+export type CategoryDTO = {
+  id: string;
+  name: string;
+  color: string;
+  position: number;
+};

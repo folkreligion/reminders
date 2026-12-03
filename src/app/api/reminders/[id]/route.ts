@@ -1,0 +1,44 @@
+import { z } from "zod";
+import { handler, HttpError, requireUser } from "@/lib/auth";
+import { deleteReminder, toDTO, updateReminder } from "@/lib/reminders";
+
+type Ctx = { params: Promise<{ id: string }> };
+
+const Patch = z
+  .object({
+    title: z.string().max(500),
+    notes: z.string().max(5000),
+    dueAt: z.string().datetime({ offset: true }).nullable(),
+    allDay: z.boolean(),
+    recurrence: z
+      .object({
+        freq: z.enum(["daily", "weekdays", "weekly", "monthly", "yearly"]),
+        interval: z.number().int().min(1).max(365),
+      })
+      .nullable(),
+    nag: z.boolean(),
+    nagMinutes: z.number().int().min(1).max(1440),
+    categoryId: z.string().uuid().nullable(),
+    completed: z.boolean(),
+  })
+  .partial();
+
+export const PATCH = handler(async (req: Request, { params }: Ctx) => {
+  const u = await requireUser();
+  const { id } = await params;
+  const parsed = Patch.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) throw new HttpError(400, parsed.error.issues[0]?.message ?? "Invalid input");
+  const res = await updateReminder(u, id, parsed.data).catch((e: Error) => {
+    if (e.message === "Unknown category") throw new HttpError(400, e.message);
+    throw e;
+  });
+  if (!res) throw new HttpError(404, "Not found");
+  return Response.json({ reminder: toDTO(res.reminder), spawned: res.spawned ? toDTO(res.spawned) : null });
+});
+
+export const DELETE = handler(async (_req: Request, { params }: Ctx) => {
+  const u = await requireUser();
+  const { id } = await params;
+  if (!(await deleteReminder(u.id, id))) throw new HttpError(404, "Not found");
+  return Response.json({ ok: true });
+});

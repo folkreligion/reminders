@@ -1,0 +1,45 @@
+"use client";
+import type { CategoryDTO, ReminderDTO } from "@/lib/types";
+import type { Recurrence } from "@/lib/recurrence";
+
+async function req<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    ...init,
+    headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
+  });
+  if (res.status === 401 && typeof window !== "undefined") {
+    window.location.href = "/login";
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error((data as { error?: string }).error ?? `Request failed (${res.status})`);
+  return data as T;
+}
+
+export type Patch = Partial<{
+  title: string;
+  notes: string;
+  dueAt: string | null;
+  allDay: boolean;
+  recurrence: Recurrence | null;
+  nag: boolean;
+  nagMinutes: number;
+  categoryId: string | null;
+  completed: boolean;
+}>;
+
+export const api = {
+  reminders: () => req<ReminderDTO[]>("/api/reminders"),
+  categories: () => req<CategoryDTO[]>("/api/categories"),
+  add: (text: string, categoryId: string | null) =>
+    req<ReminderDTO>("/api/reminders", { method: "POST", body: JSON.stringify({ text, categoryId }) }),
+  update: (id: string, patch: Patch) =>
+    req<{ reminder: ReminderDTO; spawned: ReminderDTO | null }>(`/api/reminders/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    }),
+  remove: (id: string) => req(`/api/reminders/${id}`, { method: "DELETE" }),
+  addCategory: (name: string) => req<CategoryDTO>("/api/categories", { method: "POST", body: JSON.stringify({ name }) }),
+  updateCategory: (id: string, patch: Partial<Pick<CategoryDTO, "name" | "color" | "position">>) =>
+    req<CategoryDTO>(`/api/categories/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
+  removeCategory: (id: string) => req(`/api/categories/${id}`, { method: "DELETE" }),
+};
