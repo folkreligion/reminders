@@ -40,7 +40,8 @@ export function handler<A extends unknown[]>(fn: (...args: A) => Promise<Respons
     try {
       return await fn(...args);
     } catch (e) {
-      if (e instanceof HttpError) return Response.json({ error: e.message }, { status: e.status });
+      // `message` too, so a Siri Shortcut showing "message" also shows errors.
+      if (e instanceof HttpError) return Response.json({ error: e.message, message: e.message }, { status: e.status });
       console.error(e);
       return Response.json({ error: "Something went wrong" }, { status: 500 });
     }
