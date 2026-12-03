@@ -23,9 +23,14 @@ export class HttpError extends Error {
   }
 }
 
+/** For route handlers. Clears a login cookie whose account no longer exists. */
 export async function requireUser() {
   const u = await currentUser();
-  if (!u) throw new HttpError(401, "Not signed in");
+  if (!u) {
+    const jar = await cookies();
+    if (jar.has(SESSION_COOKIE)) jar.delete(SESSION_COOKIE);
+    throw new HttpError(401, "Not signed in");
+  }
   return u;
 }
 
