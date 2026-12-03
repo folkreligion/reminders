@@ -1,6 +1,6 @@
 import "server-only";
 import { drizzle as drizzlePg, type NodePgDatabase } from "drizzle-orm/node-postgres";
-import { Pool } from "pg";
+import { driver, neonWsPool, pgPool } from "./neon";
 import * as schema from "./schema";
 
 export type DB = NodePgDatabase<typeof schema>;
@@ -19,10 +19,15 @@ export function getDb(): Promise<DB> {
 }
 
 async function init(): Promise<DB> {
+  // Neon Postgres (pooled connection string). See ./neon.ts for drivers.
   const url = process.env.DATABASE_URL;
   if (url) {
-    const pool = new Pool({ connectionString: url, max: 5 });
-    return drizzlePg(pool, { schema });
+    if (driver() === "neon-ws") {
+      const { drizzle } = await import("drizzle-orm/neon-serverless");
+      // Same query API as node-postgres; the cast keeps one DB type app-wide.
+      return drizzle(await neonWsPool(url, 5), { schema }) as unknown as DB;
+    }
+    return drizzlePg(await pgPool(url, 5), { schema });
   }
   if (process.env.NODE_ENV === "production" && !process.env.ALLOW_LOCAL_DB) {
     throw new Error("DATABASE_URL is not set");

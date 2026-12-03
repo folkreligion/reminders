@@ -15,10 +15,16 @@
   "dependencies": {
     "@date-fns/tz": "^1.5.0",
     "@electric-sql/pglite": "^0.6.1",
+    "@neon/config": "^1.14.16",
+    "@neon/env": "^2.1.19",
+    "@neondatabase/serverless": "^1.2.2",
+    "@next/env": "^15.5.29",
+    "@vercel/functions": "^3.12.1",
     "bcryptjs": "^3.0.3",
     "chrono-node": "^2.10.3",
     "date-fns": "^4.4.0",
     "drizzle-orm": "^0.45.4",
+    "https-proxy-agent": "^9.1.0",
     "jose": "^6.2.19",
     "next": "15.5.29",
     "pg": "^8.23.1",
@@ -26,6 +32,7 @@
     "react-dom": "19.1.0",
     "server-only": "^0.0.1",
     "web-push": "^4.0.0",
+    "ws": "^8.23.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -37,6 +44,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@types/web-push": "^3.6.4",
+    "@types/ws": "^8.18.2",
     "drizzle-kit": "^0.31.11",
     "eslint": "^9",
     "eslint-config-next": "15.5.29",

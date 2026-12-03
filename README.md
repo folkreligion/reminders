@@ -29,9 +29,9 @@ Open http://localhost:3000 and create an account. Locally the data lives in `.da
 
 ## Put it online (about 20 minutes, all free tiers)
 
-1. **Database:** create a Postgres database at [Neon](https://neon.tech) (or Supabase) and copy its connection string.
+1. **Database:** the app is linked to a Neon project (`.neon`, `neon.ts`). Run `neon env pull` to get its connection strings in `.env.local`. The tables are created by `npm run build`.
 2. **Hosting:** import this repo at [Vercel](https://vercel.com/new) and set the environment variables from `.env.example`:
-   - `DATABASE_URL`: the connection string from step 1
+   - `DATABASE_URL` and `DATABASE_URL_UNPOOLED`: copy both from `.env.local` (or add Neon from Vercel's Marketplace, which sets them for you). Leave `DATABASE_DRIVER` unset on Vercel.
    - `AUTH_SECRET`: run `openssl rand -base64 32`
    - `CRON_SECRET`: any long random string
    - `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`: run `npm run vapid:keys`
@@ -58,7 +58,7 @@ Settings then shows your personal address. Save it as a contact on your phone. Y
 ## How it's built
 
 - Next.js 15 (App Router) + Tailwind, installable as a PWA (`public/sw.js` handles notifications)
-- Postgres via Drizzle ORM (`src/db/schema.ts`, migrations in `drizzle/`)
+- Neon Postgres via Drizzle ORM (`src/db/schema.ts`, migrations in `drizzle/`). The app uses the pooled URL through `node-postgres`, with Vercel's `attachDatabasePool` for Fluid compute (`src/db/neon.ts`). Migrations use the direct URL.
 - Natural-language parsing: `src/lib/parse.ts` (chrono-node + rules for tags, repeats, nag)
 - Ways in: `/api/reminders` (app), `/api/capture` (Siri/Shortcuts), `/api/inbound/email` (Postmark)
 - Notifications: `/api/cron/dispatch` sends Web Push for due reminders and repeats for nagging ones
