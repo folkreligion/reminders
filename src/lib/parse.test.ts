@@ -111,3 +111,22 @@ test("timers", () => {
   // durations without "timer" stay normal reminders
   assert.equal(p("check oven in 20 minutes").timer, false);
 });
+
+test("alarms", () => {
+  const a = p("pasta alarm 12 min");
+  assert.equal(a.title, "Pasta");
+  assert.equal(a.timer, true);
+  assert.equal(a.alarm, true);
+  assert.equal(a.dueAt!.getTime() - now.getTime(), 12 * 60_000);
+
+  assert.equal(p("pasta timer 12 min").alarm, null); // uses the default
+  assert.equal(p("pasta timer 12 min !quiet").alarm, false);
+  assert.equal(p("pasta timer 12 min !quiet").title, "Pasta");
+  assert.equal(p("call mom 6pm !alarm").alarm, true);
+  assert.equal(p("call mom 6pm !alarm").title, "Call mom");
+
+  const w = p("wake up alarm tomorrow 6am");
+  assert.equal(w.alarm, true);
+  assert.equal(w.timer, false);
+  assert.equal(local(w.dueAt), "12/3/26, 6:00 AM");
+});

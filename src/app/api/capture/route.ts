@@ -32,6 +32,8 @@ export const POST = handler(async (req: Request) => {
   const r = await createFromText(user, text, { source: "shortcut", notes });
   const cat = r.categoryId ? (await listCategories(user.id)).find((c) => c.id === r.categoryId) : null;
   const where = cat ? categoryDTO(cat).name : "Inbox";
+  const timerMinutes =
+    r.timerStartedAt && r.dueAt ? Math.max(1, Math.round((r.dueAt.getTime() - r.timerStartedAt.getTime()) / 60_000)) : null;
   const when = r.dueAt
     ? r.dueAt.toLocaleString("en-US", {
         timeZone: user.timezone,
@@ -42,7 +44,16 @@ export const POST = handler(async (req: Request) => {
       })
     : null;
   return Response.json(
-    { ok: true, message: `Added “${r.title}” to ${where}${when ? ` for ${when}` : ""}`, reminder: toDTO(r) },
+    {
+      ok: true,
+      message: r.timerStartedAt
+        ? `${r.alarm ? "Alarm" : "Timer"} set: “${r.title}” in ${timerMinutes} min`
+        : `Added “${r.title}” to ${where}${when ? ` for ${when}` : ""}`,
+      // For a Shortcut that also starts a real iPhone timer (rings when locked).
+      timerMinutes,
+      alarm: r.alarm,
+      reminder: toDTO(r),
+    },
     { status: 201 },
   );
 });

@@ -13,6 +13,8 @@ export type ParsedReminder = {
   categoryTag: string | null;
   /** True for "pasta timer 12 min": dueAt is now + the duration, shown as a countdown. */
   timer: boolean;
+  /** Ring as an alarm: true ("!alarm", "pasta alarm 12 min"), false ("!quiet"), or null (use the default). */
+  alarm: boolean | null;
 };
 
 /** Reminders with a date but no time fire at this hour. */
@@ -91,6 +93,19 @@ export function parseReminder(
     text = text.replace(TAG, " ");
   }
 
+  let alarm: boolean | null = null;
+  const ALARM_ON = /(^|\s)!alarm(?=\s|$)/i;
+  const ALARM_OFF = /(^|\s)!(?:quiet|silent)(?=\s|$)/i;
+  if (ALARM_OFF.test(text)) {
+    alarm = false;
+    text = text.replace(ALARM_OFF, " ");
+  } else if (ALARM_ON.test(text)) {
+    alarm = true;
+    text = text.replace(ALARM_ON, " ");
+  } else if (/\balarm\b/i.test(text)) {
+    alarm = true; // "pasta alarm 12 min", "wake up alarm 6am"
+  }
+
   let nag = false;
   if (NAG.test(text)) {
     nag = true;
@@ -98,14 +113,14 @@ export function parseReminder(
   }
 
   // "timer 20m pasta", "pasta timer 12 min", "20 minute timer for laundry"
-  const TIMER = /\btimer\b/i;
+  const TIMER = /\b(?:timer|alarm)\b/i;
   if (TIMER.test(text)) {
     const d = findDuration(text);
     if (d) {
       const rest = (text.slice(0, d.index) + " " + text.slice(d.index + d.length)).replace(TIMER, " ").replace(/\s+for\s+/i, " ");
       let title = tidy(rest);
       if (!title) title = "Timer";
-      return { title, dueAt: new Date(now.getTime() + d.ms), allDay: false, recurrence: null, nag, categoryTag, timer: true };
+      return { title, dueAt: new Date(now.getTime() + d.ms), allDay: false, recurrence: null, nag, categoryTag, timer: true, alarm };
     }
   }
 
@@ -167,5 +182,5 @@ export function parseReminder(
   let title = tidy(text);
   if (!title) title = tidy(input.replace(PREFIX, "")) || input.trim();
 
-  return { title, dueAt, allDay, recurrence, nag, categoryTag, timer: false };
+  return { title, dueAt, allDay, recurrence, nag, categoryTag, timer: false, alarm };
 }

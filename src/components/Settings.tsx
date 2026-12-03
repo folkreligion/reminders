@@ -12,6 +12,7 @@ type Me = {
   captureUrl: string;
   inboxEmail: string | null;
   vapidPublicKey: string | null;
+  timerAlarm: boolean;
 };
 
 export default function Settings() {
@@ -44,6 +45,10 @@ export default function Settings() {
         <Notifications vapidKey={me.vapidPublicKey} />
       </Section>
 
+      <Section title="Alarms">
+        <AlarmDefault initial={me.timerAlarm} />
+      </Section>
+
       <Section title="Typing shortcuts">
         <ul className="space-y-1.5 text-sm">
           <Tip ex="call dentist tomorrow 9am">Dates and times in plain English</Tip>
@@ -51,6 +56,8 @@ export default function Settings() {
           <Tip ex="every monday, every 2 weeks, on the 1st every month, weekdays">Repeats</Tip>
           <Tip ex="!nag">Keeps notifying until you mark it done</Tip>
           <Tip ex="pasta timer 12 min">A countdown that notifies you when it ends (also 1h30m, 45s)</Tip>
+          <Tip ex="laundry alarm 40 min, !alarm">Rings as an alarm until you stop it</Tip>
+          <Tip ex="!quiet">No alarm, just a notification</Tip>
           <Tip ex="pay rent on the 1st every month #home !nag">All together</Tip>
         </ul>
         <p className="mt-3 text-xs text-neutral-500">Without a #category, reminders go to your Inbox. A date with no time reminds you at 9 AM. Tap a notification to snooze it or mark it done.</p>
@@ -135,6 +142,11 @@ function Capture({ me, onRotate }: { me: Me; onRotate: () => void }) {
               Body <b>JSON</b>, add a field with key <code>text</code> and choose the <b>Dictated Text</b> as its value.
             </li>
             <li>Add <b>Get Dictionary Value</b> for key <code>message</code>, then <b>Show Notification</b> with it, so you can see what was added.</li>
+            <li>
+              Optional, so timers ring even with the phone locked: add <b>If</b> <i>Dictionary Value</i> for key{" "}
+              <code>timerMinutes</code> <b>has any value</b> → <b>Start Timer</b> for that many minutes. The iPhone’s own
+              Clock timer goes off alongside the app’s.
+            </li>
             <li>Name the shortcut something you’ll say, like “Add reminder”. Tap the share icon to add it to your Home Screen too.</li>
           </ol>
         </details>
@@ -246,6 +258,49 @@ function Notifications({ vapidKey }: { vapidKey: string | null }) {
       )}
       {msg && <p className="mt-2 text-neutral-500">{msg}</p>}
       <p className="mt-3 text-xs text-neutral-500">Turn it on for each device you want reminders on (phone, laptop).</p>
+    </div>
+  );
+}
+
+function AlarmDefault({ initial }: { initial: boolean }) {
+  const [on, setOn] = useState(initial);
+  const [err, setErr] = useState("");
+  return (
+    <div className="text-sm">
+      <label className="flex cursor-pointer items-start gap-3">
+        <input
+          type="checkbox"
+          className="mt-1"
+          checked={on}
+          onChange={async (e) => {
+            const next = e.target.checked;
+            setOn(next);
+            setErr("");
+            const res = await fetch("/api/me", {
+              method: "PATCH",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ timerAlarm: next }),
+            });
+            if (!res.ok) {
+              setOn(!next);
+              setErr("Couldn’t save. Try again.");
+            }
+          }}
+        />
+        <span>
+          <span className="font-medium">Timers ring as alarms</span>
+          <span className="mt-0.5 block text-neutral-500">
+            A loud sound and a full-screen alarm that keeps going until you tap Stop, Snooze or Silence. Any reminder can be
+            switched on or off in its details, or with <code>!alarm</code> / <code>!quiet</code>.
+          </span>
+        </span>
+      </label>
+      {err && <p className="mt-2 text-red-600">{err}</p>}
+      <p className="mt-3 text-xs text-neutral-500">
+        The sound plays while the app is open on screen (it keeps the screen awake during an alarm countdown). With the app
+        closed, you get a notification every minute until you stop it. Phones don’t let web apps play sound in the background,
+        so for a timer that rings on a locked iPhone, use the Siri Shortcut step that starts a Clock timer.
+      </p>
     </div>
   );
 }

@@ -9,7 +9,8 @@ export const dynamic = "force-dynamic";
  * a scheduler (cron-job.org, Vercel Cron, etc.) with
  *   Authorization: Bearer $CRON_SECRET   or   ?key=$CRON_SECRET
  *
- * A reminder is sent once when due. With nagging on, it's sent again every
+ * A reminder is sent once when due. Alarms repeat every minute, and with
+ * nagging on it is sent again every
  * `nagMinutes` until it's marked done.
  */
 async function run(req: Request) {
@@ -32,6 +33,8 @@ async function run(req: Request) {
         or(
           isNull(r.notifiedAt),
           and(sql`${r.nag}`, lte(r.notifiedAt, sql`now() - make_interval(mins => ${r.nagMinutes})`)),
+          // Alarms keep going off every minute until stopped or snoozed.
+          and(sql`${r.alarm}`, lte(r.notifiedAt, sql`now() - interval '50 seconds'`)),
         ),
       ),
     )
@@ -40,13 +43,15 @@ async function run(req: Request) {
   let sent = 0;
   for (const rem of due) {
     const again = rem.notifiedAt !== null;
-    const body = again
+    const body = rem.alarm
+      ? "Alarm. Tap to stop or snooze."
+      : again
       ? "Still not done. Tap to snooze or mark it done."
       : rem.timerStartedAt
         ? "Timer's up. Tap to snooze or mark it done."
         : rem.notes.split("\n")[0] || "Tap to snooze or mark it done.";
     sent += await sendToUser(rem.userId, {
-      title: rem.timerStartedAt ? `⏱ ${rem.title}` : rem.title,
+      title: rem.alarm ? `⏰ ${rem.title}` : rem.timerStartedAt ? `⏱ ${rem.title}` : rem.title,
       body,
       tag: rem.id,
       reminderId: rem.id,

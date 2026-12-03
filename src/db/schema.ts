@@ -19,6 +19,8 @@ export const users = pgTable("users", {
   timezone: text("timezone").notNull().default("America/New_York"),
   // Secret used in the capture URL (Siri Shortcut) and inbound email address.
   inboxToken: text("inbox_token").notNull().unique(),
+  // Whether new timers ring as alarms unless the reminder says otherwise.
+  timerAlarm: boolean("timer_alarm").notNull().default(true),
   createdAt: ts("created_at").notNull().defaultNow(),
 });
 
@@ -55,6 +57,8 @@ export const reminders = pgTable(
     recurrence: jsonb("recurrence").$type<Recurrence>(),
     nag: boolean("nag").notNull().default(false),
     nagMinutes: integer("nag_minutes").notNull().default(15),
+    // Rings until stopped: loud in the open app, a notification every minute otherwise.
+    alarm: boolean("alarm").notNull().default(false),
     notifiedAt: ts("notified_at"),
     completedAt: ts("completed_at"),
     // Set when a countdown timer was started; dueAt is when it ends.

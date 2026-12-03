@@ -85,6 +85,8 @@ export function QuickAdd({
             <Chip><CalendarIcon width={12} height={12} />{dueLabel(preview.dueAt.toISOString(), preview.allDay)}</Chip>
           ) : null}
           {preview.recurrence && <Chip><RepeatIcon />{describeRecurrence(preview.recurrence)}</Chip>}
+          {preview.alarm === true && <Chip className="text-red-700 dark:text-red-400">⏰ Alarm</Chip>}
+          {preview.alarm === false && <Chip>🔕 No alarm</Chip>}
           {preview.nag && <Chip className="text-amber-700 dark:text-amber-400"><BellIcon />Nag until done</Chip>}
           {target ? (
             <Chip>

@@ -10,6 +10,7 @@ export type ReminderDTO = {
   recurrence: Recurrence | null;
   nag: boolean;
   nagMinutes: number;
+  alarm: boolean;
   completedAt: string | null;
   source: string;
   timerStartedAt: string | null;

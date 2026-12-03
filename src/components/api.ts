@@ -27,6 +27,7 @@ export type Patch = Partial<{
   completed: boolean;
   snoozeUntil: string;
   timerSeconds: number | null;
+  alarm: boolean;
 }>;
 
 export const api = {

@@ -22,6 +22,7 @@ const Patch = z
     completed: z.boolean(),
     snoozeUntil: z.string().datetime({ offset: true }),
     timerSeconds: z.number().int().min(1).max(7 * 86400).nullable(),
+    alarm: z.boolean(),
   })
   .partial();
 

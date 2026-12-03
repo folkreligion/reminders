@@ -15,6 +15,13 @@
       "when": 1796319971940,
       "tag": "0001_timers_and_snooze",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796322759067,
+      "tag": "0002_alarms",
+      "breakpoints": true
     }
   ]
 }

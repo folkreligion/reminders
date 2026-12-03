@@ -16,15 +16,22 @@ export const GET = handler(async (req: Request) => {
     captureUrl: `${origin}/api/capture?token=${u.inboxToken}`,
     inboxEmail: local && domain ? `${local}+${u.inboxToken}@${domain}` : null,
     vapidPublicKey: process.env.VAPID_PUBLIC_KEY ?? null,
+    timerAlarm: u.timerAlarm,
   });
 });
 
 export const PATCH = handler(async (req: Request) => {
   const u = await requireUser();
-  const body = (await req.json().catch(() => ({}))) as { timezone?: string };
-  const tz = validTz(body.timezone);
-  if (!tz) throw new HttpError(400, "Unknown time zone");
+  const body = (await req.json().catch(() => ({}))) as { timezone?: string; timerAlarm?: unknown };
+  const set: Partial<typeof schema.users.$inferInsert> = {};
+  if (body.timezone !== undefined) {
+    const tz = validTz(body.timezone);
+    if (!tz) throw new HttpError(400, "Unknown time zone");
+    set.timezone = tz;
+  }
+  if (typeof body.timerAlarm === "boolean") set.timerAlarm = body.timerAlarm;
+  if (!Object.keys(set).length) throw new HttpError(400, "Nothing to change");
   const db = await getDb();
-  await db.update(schema.users).set({ timezone: tz }).where(eq(schema.users.id, u.id));
+  await db.update(schema.users).set(set).where(eq(schema.users.id, u.id));
   return Response.json({ ok: true });
 });

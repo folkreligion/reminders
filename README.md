@@ -13,6 +13,7 @@ water plants every 3 days
 - **Dates and times** in plain English. A date with no time reminds you at 9 AM.
 - **Repeats:** `daily`, `weekdays`, `every monday`, `every 2 weeks`, `monthly`, `on the 15th every month`, `yearly`.
 - **Timers:** `pasta timer 12 min`, `timer 1h30m laundry`. Shows a live countdown and notifies you when it ends. The editor also has one-tap 5/10/15/30/60-minute timers.
+- **Alarms (optional):** an alarm rings with a loud looping sound and a full-screen Stop / Snooze / Silence screen that tapping elsewhere won't dismiss. Turn it on per reminder in its details, or type `!alarm` (or the word *alarm*, as in `laundry alarm 40 min`); `!quiet` turns it off. Settings → Alarms decides whether timers ring as alarms by default (on to start). Sound plays while the app is open (the screen stays awake during an alarm countdown); with the app closed you get a notification every minute until you stop it. Phones don't let web apps make sound in the background, so the Siri Shortcut can also start an iPhone Clock timer from the `timerMinutes` it gets back.
 - **Snooze:** the clock button on anything due, or tap a notification to open it with Done and snooze options (10 min to tomorrow). Snoozing a repeating reminder doesn't move its schedule.
 - **`!nag`:** keeps notifying (every 15 min by default) until you mark it done. Off unless you ask for it.
 - **Views:** Inbox, Today, Upcoming, Calendar (shows future repeats), categories, and a Logbook of completed reminders.

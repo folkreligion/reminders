@@ -157,7 +157,7 @@ export function ReminderRow(props: Props) {
 }
 
 function Meta({ r, cat, overdue }: { r: ReminderDTO; cat: CategoryDTO | null; overdue: boolean }) {
-  if (!r.dueAt && !cat && !r.nag && r.source !== "email" && !r.notes) return null;
+  if (!r.dueAt && !cat && !r.nag && !r.alarm && r.source !== "email" && !r.notes) return null;
   return (
     <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-neutral-500">
       {r.dueAt && hasActiveTimer(r) ? (
@@ -172,6 +172,9 @@ function Meta({ r, cat, overdue }: { r: ReminderDTO; cat: CategoryDTO | null; ov
         <span className="inline-flex items-center gap-0.5" title={describeRecurrence(r.recurrence)}>
           <RepeatIcon />
         </span>
+      )}
+      {r.alarm && !r.completedAt && (
+        <span className="text-red-600" title="Rings as an alarm until you stop it">⏰ alarm</span>
       )}
       {r.nag && (
         <span className="inline-flex items-center gap-0.5 text-amber-600" title={`Nags every ${r.nagMinutes} min`}>
@@ -313,6 +316,11 @@ function Editor({ r, categories, onPatch, onDelete, onOpen }: Props) {
             <option key={o.value} value={o.value}>{o.label}</option>
           ))}
         </select>
+
+        <label className={`${field} flex cursor-pointer items-center gap-2`}>
+          <input type="checkbox" checked={r.alarm} onChange={(e) => onPatch({ alarm: e.target.checked })} />
+          ⏰ Alarm
+        </label>
 
         <label className={`${field} flex cursor-pointer items-center gap-2`}>
           <input type="checkbox" checked={r.nag} onChange={(e) => onPatch({ nag: e.target.checked })} />

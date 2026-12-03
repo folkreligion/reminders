@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { format, startOfDay } from "date-fns";
 import { APP_NAME } from "@/lib/brand";
 import type { CategoryDTO, ReminderDTO } from "@/lib/types";
+import { AlarmOverlay } from "./AlarmOverlay";
 import { api, type Patch } from "./api";
 import { CalendarView } from "./CalendarView";
 import { dayLabel, endOfToday } from "./format";
@@ -86,7 +87,7 @@ export default function App() {
   }, [refresh]);
 
   // While the app is open, alert the moment a timer ends (push can lag up to a minute).
-  const timing = reminders.some((r) => r.timerStartedAt && r.dueAt && !r.completedAt && !alerted.has(r.id + r.dueAt));
+  const timing = reminders.some((r) => !r.alarm && r.timerStartedAt && r.dueAt && !r.completedAt && !alerted.has(r.id + r.dueAt));
   useEffect(() => {
     if (!timing) return;
     const id = setInterval(() => {
@@ -94,7 +95,7 @@ export default function App() {
       // app was closed already sent a notification and shows "Time's up" in the list.
       const now = Date.now();
       const ended = reminders.find((r) => {
-        if (!r.timerStartedAt || !r.dueAt || r.completedAt || alerted.has(r.id + r.dueAt)) return false;
+        if (r.alarm || !r.timerStartedAt || !r.dueAt || r.completedAt || alerted.has(r.id + r.dueAt)) return false;
         const t = +new Date(r.dueAt);
         return t <= now && now - t < 5_000;
       });
@@ -428,6 +429,19 @@ export default function App() {
           />
         );
       })()}
+
+      <AlarmOverlay
+        reminders={reminders}
+        onStop={(r) => {
+          if (sheet?.id === r.id) setSheet(null);
+          patch(r.id, { completed: true });
+        }}
+        onSnooze={(r, at) => {
+          if (sheet?.id === r.id) setSheet(null);
+          patch(r.id, { snoozeUntil: at.toISOString() });
+        }}
+        onSilence={(r) => patch(r.id, { alarm: false })}
+      />
 
       {toast && (
         <div className="fixed inset-x-0 bottom-32 z-50 flex justify-center px-4 md:bottom-8" role="status">

@@ -21,6 +21,7 @@ export function toDTO(r: Reminder): ReminderDTO {
     recurrence: r.recurrence ?? null,
     nag: r.nag,
     nagMinutes: r.nagMinutes,
+    alarm: r.alarm,
     completedAt: r.completedAt?.toISOString() ?? null,
     source: r.source,
     timerStartedAt: r.timerStartedAt?.toISOString() ?? null,
@@ -94,6 +95,7 @@ export async function createFromText(
       recurrence: parsed.recurrence,
       nag: parsed.nag,
       timerStartedAt: parsed.timer ? new Date() : null,
+      alarm: parsed.alarm ?? (parsed.timer ? user.timerAlarm : false),
       source: opts.source ?? "app",
     })
     .returning();
@@ -143,6 +145,8 @@ export type ReminderPatch = Partial<{
   snoozeUntil: string;
   /** Start a countdown of this many seconds from now, or null to cancel it. */
   timerSeconds: number | null;
+  /** Ring as an alarm until stopped. */
+  alarm: boolean;
 }>;
 
 export async function updateReminder(user: User, id: string, patch: ReminderPatch) {
@@ -157,6 +161,7 @@ export async function updateReminder(user: User, id: string, patch: ReminderPatc
   if (patch.allDay !== undefined) set.allDay = patch.allDay;
   if (patch.recurrence !== undefined) set.recurrence = patch.recurrence;
   if (patch.nag !== undefined) set.nag = patch.nag;
+  if (patch.alarm !== undefined) set.alarm = patch.alarm;
   if (patch.nagMinutes !== undefined) set.nagMinutes = Math.min(24 * 60, Math.max(1, Math.round(patch.nagMinutes)));
   if (patch.categoryId !== undefined) set.categoryId = patch.categoryId;
   if (patch.dueAt !== undefined) {
@@ -173,6 +178,8 @@ export async function updateReminder(user: User, id: string, patch: ReminderPatc
     } else {
       set.timerStartedAt = now;
       set.dueAt = new Date(now.getTime() + Math.round(patch.timerSeconds) * 1000);
+      // First timer on this reminder: follow the "timers ring as alarms" setting.
+      if (patch.alarm === undefined && !current.timerStartedAt && !current.alarm) set.alarm = user.timerAlarm;
       set.allDay = false;
       set.notifiedAt = null;
       set.snoozedFrom = null;
@@ -210,6 +217,7 @@ export async function updateReminder(user: User, id: string, patch: ReminderPatc
             recurrence: rec,
             nag: set.nag ?? current.nag,
             nagMinutes: set.nagMinutes ?? current.nagMinutes,
+            alarm: set.alarm ?? current.alarm,
             previousId: current.id,
             source: current.source,
           })
