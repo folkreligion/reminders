@@ -19,7 +19,7 @@ export type Suggestion = {
 
 export type Link = { label: string; url: string };
 
-const LINK_ORDER = ["Goodreads", "Wikipedia", "Open Library"];
+const LINK_ORDER = ["Goodreads", "IMDb", "Wikipedia", "Open Library"];
 
 /** A label for a link in notes, from its address. */
 export function linkLabel(url: string) {
@@ -131,7 +131,7 @@ async function getJson(f: Fetch, url: string, ms: number): Promise<unknown> {
   }
 }
 
-type Found = Omit<Suggestion, "score" | "url"> & { boost: number };
+type Found = Omit<Suggestion, "score" | "url"> & { boost: number; wikidata?: string };
 
 async function searchOpenLibrary(f: Fetch, q: string): Promise<Found[]> {
   const url = `https://openlibrary.org/search.json?title=${encodeURIComponent(q)}&limit=4&fields=key,title,author_name,first_publish_year,edition_count,id_goodreads`;
@@ -166,9 +166,11 @@ async function searchOpenLibrary(f: Fetch, q: string): Promise<Found[]> {
 
 async function searchWikipedia(f: Fetch, q: string): Promise<Found[]> {
   const url =
-    "https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrlimit=6&prop=description&format=json&formatversion=2&origin=*&gsrsearch=" +
+    "https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrlimit=6&prop=description|pageprops&ppprop=wikibase_item&format=json&formatversion=2&origin=*&gsrsearch=" +
     encodeURIComponent(q);
-  const data = (await getJson(f, url, 4000)) as { query?: { pages?: { title: string; description?: string; index: number }[] } } | null;
+  const data = (await getJson(f, url, 4000)) as {
+    query?: { pages?: { title: string; description?: string; index: number; pageprops?: { wikibase_item?: string } }[] };
+  } | null;
   const pages = (data?.query?.pages ?? []).sort((a, b) => a.index - b.index);
   const out: Found[] = [];
   for (const p of pages) {
@@ -184,6 +186,7 @@ async function searchWikipedia(f: Fetch, q: string): Promise<Found[]> {
       kind,
       links: [{ label: "Wikipedia", url: `https://en.wikipedia.org/wiki/${encodeURIComponent(p.title.replace(/ /g, "_"))}` }],
       boost: 0.25, // has a Wikipedia article: well known
+      wikidata: p.pageprops?.wikibase_item,
     });
   }
   return out;
@@ -205,7 +208,7 @@ export async function lookupScreenshot(text: string, f: Fetch = fetch): Promise<
     }),
   );
 
-  const best = new Map<string, Omit<Suggestion, "url">>();
+  const best = new Map<string, Omit<Suggestion, "url"> & { wikidata?: string }>();
   // Every result for the same book/title, so links from each source can be combined.
   const same = new Map<string, Found[]>();
   for (const { s, cand, rank } of results.flat()) {
@@ -233,11 +236,12 @@ export async function lookupScreenshot(text: string, f: Fetch = fetch): Promise<
       best.set(key, { ...rest, score: Math.round(score * 100) / 100 });
     }
   }
-  return [...best.entries()]
+  const top = [...best.entries()]
     .filter(([, s]) => s.score >= 0.9)
     .sort(([, a], [, b]) => b.score - a.score)
-    .slice(0, 3)
-    .map(([key, s]) => {
+    .slice(0, 3);
+  return Promise.all(
+    top.map(async ([key, s]) => {
       const all = same.get(key) ?? [];
       // Books: Goodreads + Wikipedia when both exist. Same title by a different
       // author is a different book, so only merge when the authors agree.
@@ -248,10 +252,30 @@ export async function lookupScreenshot(text: string, f: Fetch = fetch): Promise<
         for (const l of x.links) if (!links.has(l.label)) links.set(l.label, l.url);
       }
       if (s.kind === "book" && !links.has("Goodreads")) links.set("Goodreads", goodreadsSearch(s.title, s.creator));
+      if (s.kind !== "book") {
+        // Movies and shows: the IMDb page, via the Wikipedia article's Wikidata entry.
+        const qid = s.wikidata ?? all.find((x) => x.wikidata && x.kind !== "book")?.wikidata;
+        const imdb = qid ? await imdbId(f, qid) : null;
+        links.set("IMDb", imdb ? `https://www.imdb.com/title/${imdb}/` : imdbSearch(s.title, s.year));
+      }
       const list = [...links].map(([label, url]) => ({ label, url }));
       list.sort((a, b) => (LINK_ORDER.indexOf(a.label) + 1 || 99) - (LINK_ORDER.indexOf(b.label) + 1 || 99));
-      return { ...s, creator: s.creator ?? all.find((x) => x.creator)?.creator ?? null, links: list, url: list[0].url };
-    });
+      const { wikidata: _w, ...rest } = s; // eslint-disable-line @typescript-eslint/no-unused-vars
+      return { ...rest, creator: s.creator ?? all.find((x) => x.creator)?.creator ?? null, links: list, url: list[0].url };
+    }),
+  );
+}
+
+const imdbSearch = (title: string, year: number | null) =>
+  `https://www.imdb.com/find/?q=${encodeURIComponent([title, year].filter(Boolean).join(" "))}`;
+
+/** IMDb id (tt…) stored on a Wikidata entry, if any. */
+async function imdbId(f: Fetch, qid: string): Promise<string | null> {
+  if (!/^Q\d+$/.test(qid)) return null;
+  const url = `https://www.wikidata.org/w/api.php?action=wbgetclaims&entity=${qid}&property=P345&format=json&origin=*`;
+  const data = (await getJson(f, url, 4000)) as { claims?: { P345?: { mainsnak?: { datavalue?: { value?: string } } }[] } } | null;
+  const id = data?.claims?.P345?.map((c) => c.mainsnak?.datavalue?.value).find((v) => v && /^tt\d+$/.test(v));
+  return id ?? null;
 }
 
 /** Words around the title that say what kind of thing it is. */
@@ -280,7 +304,7 @@ export function manualSuggestion(text: string, kind: Kind): Suggestion | null {
   const link =
     kind === "book"
       ? { label: "Goodreads", url: `https://www.goodreads.com/search?q=${q}` }
-      : { label: "IMDb", url: `https://www.imdb.com/find/?q=${encodeURIComponent(title)}` };
+      : { label: "IMDb", url: imdbSearch(title, null) };
   return { title, creator, year: null, kind, links: [link], url: link.url, score: 0 };
 }
 

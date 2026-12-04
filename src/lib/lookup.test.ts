@@ -3,9 +3,13 @@ import assert from "node:assert/strict";
 import { candidateLines, kindFromDescription, kindHint, linksInNotes, lookupScreenshot, manualSuggestion, matchNotes, similarity, splitByAuthor } from "./lookup";
 
 // Fake Open Library + Wikipedia so tests don't touch the network.
-function fakeFetch(ol: Record<string, unknown[]>, wiki: Record<string, unknown[]>): typeof fetch {
+function fakeFetch(ol: Record<string, unknown[]>, wiki: Record<string, unknown[]>, imdb: Record<string, string> = {}): typeof fetch {
   return (async (input: string | URL | Request) => {
     const url = new URL(String(input));
+    if (url.hostname === "www.wikidata.org") {
+      const id = imdb[url.searchParams.get("entity") ?? ""];
+      return Response.json({ claims: id ? { P345: [{ mainsnak: { datavalue: { value: id } } }] } : {} });
+    }
     if (url.hostname === "openlibrary.org") {
       const q = (url.searchParams.get("title") ?? "").toLowerCase();
       return Response.json({ docs: ol[q] ?? [] });
@@ -126,4 +130,22 @@ test("title with author splits; save-anyway links", () => {
   assert.equal(b.url, "https://www.goodreads.com/search?q=The%20Unhaunting%20Micaiah%20Johnson");
   assert.equal(matchNotes(b), "Book · Micaiah Johnson\nGoodreads: https://www.goodreads.com/search?q=The%20Unhaunting%20Micaiah%20Johnson");
   assert.equal(manualSuggestion("Sinners", "movie")!.links[0].label, "IMDb");
+});
+
+test("movies and shows get their IMDb page via Wikidata, or an IMDb search", async () => {
+  const f = fakeFetch(
+    {},
+    {
+      oppenheimer: [{ title: "Oppenheimer (film)", description: "2023 film by Christopher Nolan", pageprops: { wikibase_item: "Q108839994" } }],
+      severance: [{ title: "Severance (TV series)", description: "American television series", pageprops: { wikibase_item: "Q1" } }],
+    },
+    { Q108839994: "tt15398776" },
+  );
+  const [movie] = await lookupScreenshot("Oppenheimer\nChristopher Nolan\nWatch trailer", f);
+  assert.deepEqual(movie.links.map((l) => l.label), ["IMDb", "Wikipedia"]);
+  assert.equal(movie.url, "https://www.imdb.com/title/tt15398776/");
+  assert.ok(!("wikidata" in movie));
+  const [show] = await lookupScreenshot("Severance\nSeason 2\nEpisodes", f);
+  assert.equal(show.kind, "show");
+  assert.equal(show.links[0].url, "https://www.imdb.com/find/?q=Severance");
 });
