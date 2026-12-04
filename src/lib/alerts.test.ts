@@ -33,3 +33,15 @@ test("an early alarm rings in the app until stopped, for up to 30 minutes", () =
   assert.equal(ringingAlert({ ...r, alarm: false }, now), null);
   assert.equal(ringingAlert({ ...r, dueAt: new Date(now + 20 * MIN) }, now), null); // went off 40 min ago
 });
+
+test("a snoozed early alarm rings again at the snooze time, once", () => {
+  const now = Date.UTC(2026, 11, 5, 14, 0);
+  const r = { dueAt: new Date(now + 50 * MIN), alerts: [60], alarm: true, alertsDone: [now - 10 * MIN], alertSnoozedUntil: new Date(now + 10 * MIN) };
+  assert.equal(ringingAlert(r, now), null); // stopped; snooze not up yet
+  const again = ringingAlert(r, now + 10 * MIN);
+  assert.equal(again?.at, now + 10 * MIN);
+  assert.equal(again?.min, 40);
+  assert.deepEqual(alertsToSend({ ...r, alertsSent: [now - 10 * MIN] }, now + 10 * MIN).map((a) => a.min), [40]);
+  // A snooze past the due time is ignored; the reminder's own alarm takes over.
+  assert.equal(ringingAlert({ ...r, alertSnoozedUntil: new Date(now + 60 * MIN) }, now + 55 * MIN), null);
+});

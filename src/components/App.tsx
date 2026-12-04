@@ -240,6 +240,10 @@ export default function App() {
       delete (optimistic as Partial<Patch>).dismissAlert;
       optimistic.alertsDone = [...(before.alertsDone ?? []), p.dismissAlert];
     }
+    if (p.alertSnoozeUntil !== undefined) {
+      delete (optimistic as Partial<Patch>).alertSnoozeUntil;
+      optimistic.alertSnoozedUntil = p.alertSnoozeUntil;
+    }
     if (p.snoozeUntil) setToast({ msg: `Snoozed until ${format(new Date(p.snoozeUntil), "EEE h:mm a")}` });
     if (p.completed !== undefined) optimistic.completedAt = p.completed ? new Date().toISOString() : null;
     setReminders((rs) => rs.map((r) => (r.id === id ? optimistic : r)));
@@ -583,6 +587,10 @@ export default function App() {
         }}
         onSilence={(r) => patch(r.id, { alarm: false })}
         onDismissEarly={(r, at) => patch(r.id, { dismissAlert: at })}
+        onSnoozeEarly={(r, at, until) => {
+          patch(r.id, { dismissAlert: at, alertSnoozeUntil: until.toISOString() });
+          setToast({ msg: `Snoozed until ${format(until, "h:mm a")}` });
+        }}
       />
 
       {toast && (

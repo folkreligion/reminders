@@ -25,6 +25,7 @@ const Patch = z
     alarm: z.boolean(),
     alerts: z.array(z.number().int().min(1).max(40320)).max(10),
     dismissAlert: z.number().int().positive(),
+    alertSnoozeUntil: z.string().datetime({ offset: true }).nullable(),
     expiresOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
     storage: z.enum(["fridge", "freezer", "pantry"]).nullable(),
   })

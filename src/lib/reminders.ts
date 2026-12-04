@@ -29,6 +29,7 @@ export function toDTO(r: Reminder, photos?: PhotoDTO[]): ReminderDTO {
     alarm: r.alarm,
     alerts: r.alerts ?? [],
     alertsDone: r.alertsDone ?? [],
+    alertSnoozedUntil: r.alertSnoozedUntil?.toISOString() ?? null,
     completedAt: r.completedAt?.toISOString() ?? null,
     source: r.source,
     timerStartedAt: r.timerStartedAt?.toISOString() ?? null,
@@ -153,10 +154,10 @@ export async function createFromText(
       allDay: kitchen ? false : parsed.allDay,
       recurrence: kitchen ? null : parsed.recurrence,
       nag: parsed.nag,
-      timerStartedAt: parsed.timer && !kitchen ? new Date() : null,
+      timerStartedAt: null,
       expiresOn: kitchen?.expiresOn ?? null,
       storage: kitchen?.storage ?? null,
-      alarm: parsed.alarm ?? (parsed.timer ? user.timerAlarm : false),
+      alarm: parsed.alarm ?? false,
       source: opts.source ?? "app",
     })
     .returning();
@@ -213,6 +214,8 @@ export type ReminderPatch = Partial<{
   alerts: number[];
   /** Stop an early alarm that's ringing (the time, in ms, it went off). */
   dismissAlert: number;
+  /** Snooze a ringing early alarm until this time (ISO), or null. */
+  alertSnoozeUntil: string | null;
   /** Kitchen: YYYY-MM-DD it expires (the reminder moves to match), or null. */
   expiresOn: string | null;
   storage: Storage | null;
@@ -234,6 +237,7 @@ export async function updateReminder(user: User, id: string, patch: ReminderPatc
   if (patch.alerts !== undefined) set.alerts = normalizeAlerts(patch.alerts);
   if (patch.dismissAlert !== undefined)
     set.alertsDone = pruneTimes([...(current.alertsDone ?? []), patch.dismissAlert], Date.now());
+  if (patch.alertSnoozeUntil !== undefined) set.alertSnoozedUntil = patch.alertSnoozeUntil ? new Date(patch.alertSnoozeUntil) : null;
   if (patch.nagMinutes !== undefined) set.nagMinutes = Math.min(24 * 60, Math.max(1, Math.round(patch.nagMinutes)));
   if (patch.categoryId !== undefined) set.categoryId = patch.categoryId;
   if (patch.storage !== undefined) set.storage = patch.storage;

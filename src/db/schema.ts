@@ -76,6 +76,8 @@ export const reminders = pgTable(
     // Times (ms) of early alerts already sent, and early alarms stopped in the app.
     alertsSent: jsonb("alerts_sent").$type<number[]>().notNull().default([]),
     alertsDone: jsonb("alerts_done").$type<number[]>().notNull().default([]),
+    // A snoozed early alarm rings again at this time (before the due time).
+    alertSnoozedUntil: ts("alert_snoozed_until"),
     completedAt: ts("completed_at"),
     // Set when a countdown timer was started; dueAt is when it ends.
     timerStartedAt: ts("timer_started_at"),

@@ -80,6 +80,7 @@ export function AlarmOverlay({
   onSnooze,
   onSilence,
   onDismissEarly,
+  onSnoozeEarly,
 }: {
   reminders: ReminderDTO[];
   onStop: (r: ReminderDTO) => void;
@@ -87,6 +88,8 @@ export function AlarmOverlay({
   onSilence: (r: ReminderDTO) => void;
   /** Stop an early alarm ("1 hour before"); the reminder stays as it is. */
   onDismissEarly: (r: ReminderDTO, at: number) => void;
+  /** Snooze an early alarm: it rings again then, still before the due time. */
+  onSnoozeEarly: (r: ReminderDTO, at: number, until: Date) => void;
 }) {
   useUnlockAudio();
   const watching = reminders.some((r) => r.alarm && r.dueAt && !r.completedAt);
@@ -171,7 +174,29 @@ export function AlarmOverlay({
             Stop
           </button>
           <p className="mt-1 text-center text-xs text-white/75">Still reminds you at {format(new Date(r.dueAt!), "h:mm a")}</p>
-          <button onClick={() => onStop(r)} className="mt-5 w-full rounded-2xl bg-white/20 py-3 text-base font-semibold active:bg-white/30">
+          {(() => {
+            // Snoozes that still come before the reminder's own time.
+            const opts = [5, 10, 30]
+              .map((m) => ({ label: `${m} min`, at: addMinutes(new Date(), m) }))
+              .filter((o) => +o.at < +new Date(r.dueAt!));
+            return opts.length ? (
+              <>
+                <p className="mb-2 mt-5 text-center text-xs font-semibold uppercase tracking-wide text-white/75">Snooze</p>
+                <div className="grid grid-cols-3 gap-2">
+                  {opts.map((o) => (
+                    <button
+                      key={o.label}
+                      onClick={() => onSnoozeEarly(r, early.at, o.at)}
+                      className="rounded-2xl bg-white/20 py-3 text-base font-semibold active:bg-white/30"
+                    >
+                      {o.label}
+                    </button>
+                  ))}
+                </div>
+              </>
+            ) : null;
+          })()}
+          <button onClick={() => onStop(r)} className="mt-4 w-full rounded-2xl py-3 text-sm font-medium text-white/85">
             Mark done
           </button>
         </div>

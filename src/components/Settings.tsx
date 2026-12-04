@@ -47,7 +47,7 @@ export default function Settings() {
       </Section>
 
       <Section title="Alarms">
-        <AlarmDefault initial={me.timerAlarm} />
+        <AlarmInfo />
       </Section>
 
       <Section title="Typing shortcuts">
@@ -56,8 +56,7 @@ export default function Settings() {
           <Tip ex="#work">Files it in a category (#wor works too). A new tag makes a new category</Tip>
           <Tip ex="every monday, every 2 weeks, on the 1st every month, weekdays">Repeats</Tip>
           <Tip ex="!nag">Keeps notifying until you mark it done</Tip>
-          <Tip ex="pasta timer 12 min">A countdown that notifies you when it ends (also 1h30m, 45s)</Tip>
-          <Tip ex="laundry alarm 40 min, !alarm">Rings as an alarm until you stop it</Tip>
+          <Tip ex="laundry alarm 40 min, wake up 6am !alarm">Rings as an alarm until you stop or snooze it (also 1h30m)</Tip>
           <Tip ex="!quiet">No alarm, just a notification</Tip>
           <Tip ex="leftover chili, milk exp 12/20 #fridge">Kitchen: tracks when food expires and reminds you the day before</Tip>
           <Tip ex="📷 + #movies">Type a tag, then tap the camera to add a screenshot: it fills in the book or movie title</Tip>
@@ -69,7 +68,7 @@ export default function Settings() {
       <Section title="Categories">
         <Categories cats={cats} setCats={setCats} />
         <p className="mt-3 text-xs text-neutral-500">
-          <b>List</b> hides dates, timers and repeats behind a toggle (good for books and movies). <b>Kitchen</b> tracks
+          <b>List</b> hides dates, alerts and repeats behind a toggle (good for books and movies). <b>Kitchen</b> tracks
           expiration dates by fridge, freezer and pantry. <b>+ Section</b> splits a category up (House Work › Basement);
           file into one with <code>#basement</code> or <code>#house/basement</code>.
         </p>
@@ -151,9 +150,9 @@ function Capture({ me, onRotate }: { me: Me; onRotate: () => void }) {
             </li>
             <li>Add <b>Get Dictionary Value</b> for key <code>message</code>, then <b>Show Notification</b> with it, so you can see what was added.</li>
             <li>
-              Optional, so timers ring even with the phone locked: add <b>If</b> <i>Dictionary Value</i> for key{" "}
+              Optional, so a soon alarm rings even with the phone locked: add <b>If</b> <i>Dictionary Value</i> for key{" "}
               <code>timerMinutes</code> <b>has any value</b> → <b>Start Timer</b> for that many minutes. The iPhone’s own
-              Clock timer goes off alongside the app’s.
+              Clock goes off alongside the app’s alarm.
             </li>
             <li>Name the shortcut something you’ll say, like “Add reminder”. Tap the share icon to add it to your Home Screen too.</li>
           </ol>
@@ -303,44 +302,18 @@ function Notifications({ vapidKey }: { vapidKey: string | null }) {
   );
 }
 
-function AlarmDefault({ initial }: { initial: boolean }) {
-  const [on, setOn] = useState(initial);
-  const [err, setErr] = useState("");
+function AlarmInfo() {
   return (
-    <div className="text-sm">
-      <label className="flex cursor-pointer items-start gap-3">
-        <input
-          type="checkbox"
-          className="mt-1"
-          checked={on}
-          onChange={async (e) => {
-            const next = e.target.checked;
-            setOn(next);
-            setErr("");
-            const res = await fetch("/api/me", {
-              method: "PATCH",
-              headers: { "content-type": "application/json" },
-              body: JSON.stringify({ timerAlarm: next }),
-            });
-            if (!res.ok) {
-              setOn(!next);
-              setErr("Couldn’t save. Try again.");
-            }
-          }}
-        />
-        <span>
-          <span className="font-medium">Timers ring as alarms</span>
-          <span className="mt-0.5 block text-neutral-500">
-            A loud sound and a full-screen alarm that keeps going until you tap Stop, Snooze or Silence. Any reminder can be
-            switched on or off in its details, or with <code>!alarm</code> / <code>!quiet</code>.
-          </span>
-        </span>
-      </label>
-      {err && <p className="mt-2 text-red-600">{err}</p>}
-      <p className="mt-3 text-xs text-neutral-500">
-        The sound plays while the app is open on screen (it keeps the screen awake during an alarm countdown). With the app
-        closed, you get a notification every minute until you stop it. Phones don’t let web apps play sound in the background,
-        so for a timer that rings on a locked iPhone, use the Siri Shortcut step that starts a Clock timer.
+    <div className="space-y-2 text-sm text-neutral-600 dark:text-neutral-400">
+      <p>
+        Turn on <b>Ring as alarm</b> in a reminder’s Alerts, or type <code>alarm</code> / <code>!alarm</code> when adding it. An
+        alarm plays a loud sound with a full-screen <b>Stop</b> / <b>Snooze</b> screen, for its own time and for any earlier
+        alerts you add. <code>!quiet</code> makes it a plain notification.
+      </p>
+      <p className="text-xs text-neutral-500">
+        The sound plays while the app is open on screen. With the app closed, an alarm notifies you every minute until you stop
+        it, and the notification’s <b>Snooze</b> snoozes it for 10 minutes. Phones don’t let web apps play sound in the
+        background, so for an alarm that rings on a locked iPhone soon, use the Siri Shortcut step that starts a Clock timer.
       </p>
     </div>
   );

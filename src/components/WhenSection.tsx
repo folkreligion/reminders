@@ -6,8 +6,8 @@ import { ALERT_PRESETS, describeAlert, MAX_ALERTS, normalizeAlerts } from "@/lib
 import type { ReminderDTO } from "@/lib/types";
 import type { Patch } from "./api";
 import { fromInputs, toInputs } from "./format";
-import { BellIcon, CalendarIcon, RepeatIcon, SnoozeIcon, TimerIcon } from "./Icons";
-import { hasActiveTimer, snoozeOptions, TIMER_PRESETS } from "./snooze";
+import { BellIcon, CalendarIcon, RepeatIcon, SnoozeIcon } from "./Icons";
+import { snoozeOptions } from "./snooze";
 
 const REPEAT_OPTIONS: { label: string; value: string }[] = [
   { label: "Doesn't repeat", value: "" },
@@ -21,7 +21,7 @@ const REPEAT_OPTIONS: { label: string; value: string }[] = [
 
 const at9 = (d: Date) => addHours(startOfDay(d), 9);
 
-/** The date, time, repeat, alerts, timer and snooze controls of a reminder, in labeled groups. */
+/** The date, time, repeat, alerts and snooze controls of a reminder, in labeled groups. */
 export function WhenSection({ r, onPatch, field }: { r: ReminderDTO; onPatch: (p: Patch) => void; field: string }) {
   const { date, time } = toInputs(r.dueAt);
   const setDue = (d: Date | null, allDay = r.allDay) => onPatch({ dueAt: d ? d.toISOString() : null, allDay });
@@ -103,26 +103,6 @@ export function WhenSection({ r, onPatch, field }: { r: ReminderDTO; onPatch: (p
 
       <Alerts r={r} onPatch={onPatch} field={field} />
 
-      <Group icon={<TimerIcon width={14} height={14} />} title="Timer">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {TIMER_PRESETS.map((m) => (
-            <QuickBtn key={m} onClick={() => onPatch({ timerSeconds: m * 60 })}>{m < 60 ? `${m} min` : `${m / 60} hr`}</QuickBtn>
-          ))}
-          <form
-            className="inline-flex items-center gap-1"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const min = Number(new FormData(e.currentTarget).get("min"));
-              if (min > 0) onPatch({ timerSeconds: Math.round(min * 60) });
-              e.currentTarget.reset();
-            }}
-          >
-            <input name="min" type="number" min="1" step="any" inputMode="decimal" placeholder="min" aria-label="Timer minutes" className={`${field} w-16`} />
-            <QuickBtn submit>Start</QuickBtn>
-          </form>
-          {hasActiveTimer(r) && <QuickBtn onClick={() => onPatch({ timerSeconds: null })}>Cancel timer</QuickBtn>}
-        </div>
-      </Group>
 
       {r.dueAt && !r.completedAt && (
         <Group icon={<SnoozeIcon width={14} height={14} />} title="Snooze">

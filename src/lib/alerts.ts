@@ -35,6 +35,7 @@ type Alertable = {
   alerts: number[];
   alertsSent?: number[];
   alertsDone?: number[];
+  alertSnoozedUntil?: Date | string | null;
   completedAt?: unknown;
   /** Snoozed or a timer: early alerts are for planned times only. */
   snoozedFrom?: unknown;
@@ -45,7 +46,13 @@ type Alertable = {
 export function alertTimes(r: Alertable) {
   if (!r.dueAt || r.snoozedFrom || r.timerStartedAt) return [];
   const due = +new Date(r.dueAt);
-  return r.alerts.map((min) => ({ min, at: due - min * 60_000 }));
+  const list = r.alerts.map((min) => ({ min, at: due - min * 60_000 }));
+  // A snoozed early alarm comes back once, at the snooze time.
+  if (r.alertSnoozedUntil) {
+    const at = +new Date(r.alertSnoozedUntil);
+    if (at < due) list.push({ min: Math.max(1, Math.round((due - at) / 60_000)), at });
+  }
+  return list;
 }
 
 /** Early alerts that should be sent now (server, every minute). */

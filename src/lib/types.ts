@@ -15,6 +15,8 @@ export type ReminderDTO = {
   alerts: number[];
   /** Times (ms) of early alarms already stopped. */
   alertsDone: number[];
+  /** A snoozed early alarm rings again then (ISO). */
+  alertSnoozedUntil: string | null;
   completedAt: string | null;
   source: string;
   timerStartedAt: string | null;

@@ -30,6 +30,7 @@ export type Patch = Partial<{
   alarm: boolean;
   alerts: number[];
   dismissAlert: number;
+  alertSnoozeUntil: string | null;
   expiresOn: string | null;
   storage: "fridge" | "freezer" | "pantry" | null;
 }>;

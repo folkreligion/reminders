@@ -1,0 +1,1 @@
+ALTER TABLE "reminders" ADD COLUMN "alert_snoozed_until" timestamp with time zone;

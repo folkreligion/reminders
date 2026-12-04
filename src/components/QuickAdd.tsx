@@ -1,7 +1,6 @@
 "use client";
 import { useMemo, useRef, useState } from "react";
 import { parseReminder } from "@/lib/parse";
-import { describeDuration } from "@/lib/duration";
 import { describeRecurrence } from "@/lib/recurrence";
 import { catLabel, matchTag, pathParent, sectionsOf, suggestCategories, tagFor } from "@/lib/category-tree";
 import { mediaKindOf } from "@/lib/lookup";
@@ -191,8 +190,6 @@ export function QuickAdd({
               <Chip>{STORAGE_ICON[kitchen.storage]} {STORAGE_LABEL[kitchen.storage]}</Chip>
               <Chip>{kitchen.expiresOn ? expiryLabel(kitchen.expiresOn, localDate(new Date(), tz())).text : "No expiration date"}</Chip>
             </>
-          ) : preview.timer && preview.dueAt ? (
-            <Chip className="text-blue-700 dark:text-blue-400">⏱ {describeDuration(preview.dueAt.getTime() - Date.now())} timer</Chip>
           ) : preview.dueAt ? (
             <Chip><CalendarIcon width={12} height={12} />{dueLabel(preview.dueAt.toISOString(), preview.allDay)}</Chip>
           ) : null}

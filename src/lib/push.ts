@@ -21,6 +21,10 @@ export type PushPayload = {
   url?: string;
   reminderId?: string;
   renotify?: boolean;
+  /** Rings as an alarm: the notification's Snooze is short (10 min). */
+  alarm?: boolean;
+  /** An early alert ("1 hour before"): Snooze snoozes just this alert. */
+  alertAt?: number;
 };
 
 /** Send to every device the user has enabled. Returns how many got it. */

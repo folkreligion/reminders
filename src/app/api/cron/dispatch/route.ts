@@ -77,6 +77,7 @@ async function run(req: Request) {
         ? "Timer's up. Tap to snooze or mark it done."
         : rem.notes.split("\n")[0] || "Tap to snooze or mark it done.";
     sent += await sendToUser(rem.userId, {
+      alarm: rem.alarm,
       title: rem.alarm ? `⏰ ${rem.title}` : rem.timerStartedAt ? `⏱ ${rem.title}` : rem.title,
       body,
       tag: rem.id,
@@ -124,6 +125,9 @@ async function run(req: Request) {
       body: `${leadText(a.min)} · ${when}`,
       tag: `${rem.id}:${a.at}`,
       reminderId: rem.id,
+      // Its Snooze button snoozes this early alert, not the reminder.
+      alertAt: a.at,
+      alarm: rem.alarm,
       renotify: true,
       url: `/?r=${rem.id}`,
     });

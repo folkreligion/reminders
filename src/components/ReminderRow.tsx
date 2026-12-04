@@ -270,7 +270,7 @@ function Editor({ r, categories, onPatch, onDelete, onOpen, onPhotosChange }: Pr
   };
 
   const field = "rounded-lg border border-black/10 bg-transparent px-2 py-1.5 text-sm dark:border-white/15";
-  // Lists (books, movies) and the Kitchen keep the date, timer and repeat
+  // Lists (books, movies) and the Kitchen keep the date, alerts and repeat
   // controls behind a toggle.
   const kind = category?.kind ?? "normal";
   const [more, setMore] = useState(kind === "list" && !!r.dueAt);

@@ -84,8 +84,10 @@ export const POST = handler(async (req: Request) => {
   const cats = r.categoryId ? await listCategories(user.id) : [];
   const cat = cats.find((c) => c.id === r.categoryId);
   const where = cat ? catLabel(cat, cats) : "Inbox";
-  const timerMinutes =
-    r.timerStartedAt && r.dueAt ? Math.max(1, Math.round((r.dueAt.getTime() - r.timerStartedAt.getTime()) / 60_000)) : null;
+  // An alarm within 12 hours: minutes until it, so the Shortcut can also start
+  // an iPhone Clock timer (which rings even when the phone is locked).
+  const minsLeft = r.dueAt ? Math.round((r.dueAt.getTime() - Date.now()) / 60_000) : 0;
+  const timerMinutes = r.alarm && !r.allDay && minsLeft > 0 && minsLeft <= 12 * 60 ? minsLeft : null;
   const when = r.dueAt
     ? r.dueAt.toLocaleString("en-US", {
         timeZone: user.timezone,
@@ -98,8 +100,8 @@ export const POST = handler(async (req: Request) => {
   return Response.json(
     {
       ok: true,
-      message: r.timerStartedAt
-        ? `${r.alarm ? "Alarm" : "Timer"} set: “${r.title}” in ${timerMinutes} min`
+      message: timerMinutes && timerMinutes <= 180
+        ? `Alarm set: “${r.title}” in ${timerMinutes} min`
         : r.expiresOn
           ? `Added “${r.title}” to ${where} · expires ${new Date(`${r.expiresOn}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" })}`
           : `Added “${r.title}”${detail ? ` (${detail})` : ""} to ${where}${when ? ` for ${when}` : ""}`,
