@@ -5,7 +5,8 @@ import type { Category, CategoryKind, Reminder, User } from "@/db/schema";
 import { matchTag, pathParent } from "./category-tree";
 import { mediaFromTyped, mediaKindOf } from "./lookup";
 import { KITCHEN_TAGS, kitchenDetails, kitchenReminderAt, type Storage } from "./kitchen";
-import { parseReminder } from "./parse";
+import { parseHHMM, parseReminder } from "./parse";
+import { TZDate } from "@date-fns/tz";
 import { nextOccurrence, type Recurrence } from "./recurrence";
 import { normalizeAlerts, pruneTimes } from "./alerts";
 import type { CategoryDTO, PhotoDTO, ReminderDTO } from "./types";
@@ -121,7 +122,7 @@ export async function createFromText(
   text: string,
   opts: { source?: string; categoryId?: string | null; notes?: string; title?: string; creator?: string } = {},
 ) {
-  const parsed = parseReminder(text, { timezone: user.timezone });
+  const parsed = parseReminder(text, { timezone: user.timezone, allDayTime: user.allDayTime });
   // A suggested title (e.g. from a photo) is used unless the text has its own,
   // so "#movies" plus a screenshot becomes the movie's name.
   const ownTitle = /[\p{L}\p{N}]/u.test(text.replace(/(^|\s)[#!][\p{L}\p{N}_-]+/gu, " ")) ? parsed.title : "";
@@ -150,7 +151,7 @@ export async function createFromText(
       categoryId,
       title,
       notes: notes.slice(0, 5000),
-      dueAt: kitchen ? kitchenReminderAt(kitchen.expiresOn, kitchen.storage, user.timezone) : parsed.dueAt,
+      dueAt: kitchen ? kitchenReminderAt(kitchen.expiresOn, kitchen.storage, user.timezone, new Date(), user.allDayTime) : parsed.dueAt,
       allDay: kitchen ? false : parsed.allDay,
       recurrence: kitchen ? null : parsed.recurrence,
       nag: parsed.nag,
@@ -244,7 +245,7 @@ export async function updateReminder(user: User, id: string, patch: ReminderPatc
   if ((patch.expiresOn !== undefined || patch.storage !== undefined) && patch.dueAt === undefined) {
     const expiresOn = patch.expiresOn !== undefined ? patch.expiresOn : current.expiresOn;
     if (patch.expiresOn !== undefined) set.expiresOn = patch.expiresOn;
-    set.dueAt = kitchenReminderAt(expiresOn, set.storage ?? current.storage ?? "fridge", user.timezone);
+    set.dueAt = kitchenReminderAt(expiresOn, set.storage ?? current.storage ?? "fridge", user.timezone, new Date(), user.allDayTime);
     set.allDay = false;
     set.notifiedAt = null;
     set.timerStartedAt = null;
@@ -332,4 +333,35 @@ export async function deleteReminder(userId: string, id: string) {
     .where(and(eq(reminders.id, id), eq(reminders.userId, userId)))
     .returning({ id: reminders.id });
   return res.length > 0;
+}
+
+/**
+ * The all-day time changed: move open all-day reminders (same date, new
+ * time) and kitchen reminders to it. Returns how many moved.
+ */
+export async function moveAllDayReminders(user: User, allDayTime: string) {
+  const [h, m] = parseHHMM(allDayTime);
+  const db = await getDb();
+  const open = await db
+    .select()
+    .from(reminders)
+    .where(and(eq(reminders.userId, user.id), isNull(reminders.completedAt)));
+  const now = new Date();
+  let moved = 0;
+  for (const r of open) {
+    let dueAt: Date | null = null;
+    if (r.expiresOn) {
+      dueAt = kitchenReminderAt(r.expiresOn, r.storage ?? "fridge", user.timezone, now, allDayTime);
+    } else if (r.allDay && r.dueAt && !r.snoozedFrom) {
+      const d = new TZDate(r.dueAt.getTime(), user.timezone);
+      dueAt = new Date(new TZDate(d.getFullYear(), d.getMonth(), d.getDate(), h, m, 0, user.timezone).getTime());
+    } else continue;
+    if (!dueAt || dueAt.getTime() === r.dueAt?.getTime()) continue;
+    await db
+      .update(reminders)
+      .set({ dueAt, updatedAt: now, ...(dueAt > now ? { notifiedAt: null } : {}) })
+      .where(eq(reminders.id, r.id));
+    moved++;
+  }
+  return moved;
 }

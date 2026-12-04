@@ -20,6 +20,12 @@ export type ParsedReminder = {
 /** Reminders with a date but no time fire at this hour. */
 export const DEFAULT_HOUR = 9;
 
+/** "18:30" → [18, 30]; anything else → 9:00. */
+export function parseHHMM(t?: string | null): [number, number] {
+  const m = t?.match(/^([01]\d|2[0-3]):([0-5]\d)$/);
+  return m ? [Number(m[1]), Number(m[2])] : [DEFAULT_HOUR, 0];
+}
+
 const DAYS = "(monday|tuesday|wednesday|thursday|friday|saturday|sunday)";
 
 type Rule = {
@@ -80,10 +86,11 @@ function tidy(s: string): string {
 
 export function parseReminder(
   input: string,
-  opts: { timezone: string; now?: Date },
+  opts: { timezone: string; now?: Date; /** "HH:MM" all-day reminders go off at; default 9:00 */ allDayTime?: string },
 ): ParsedReminder {
   const now = opts.now ?? new Date();
   const tz = opts.timezone;
+  const [DAY_H, DAY_M] = parseHHMM(opts.allDayTime);
   let text = input.replace(/\s+/g, " ").trim().replace(PREFIX, "");
 
   let categoryTag: string | null = null;
@@ -162,7 +169,7 @@ export function parseReminder(
       dueAt = r.start.date();
     } else {
       dueAt = new Date(
-        new TZDate(r.start.get("year")!, r.start.get("month")! - 1, r.start.get("day")!, DEFAULT_HOUR, 0, tz).getTime(),
+        new TZDate(r.start.get("year")!, r.start.get("month")! - 1, r.start.get("day")!, DAY_H, DAY_M, tz).getTime(),
       );
       allDay = true;
     }
@@ -171,9 +178,9 @@ export function parseReminder(
     // "water plants every week" with no date: start today at the default hour,
     // or tomorrow if that's already passed.
     const today = new TZDate(now.getTime(), tz);
-    let start = new TZDate(today.getFullYear(), today.getMonth(), today.getDate(), DEFAULT_HOUR, 0, tz);
+    let start = new TZDate(today.getFullYear(), today.getMonth(), today.getDate(), DAY_H, DAY_M, tz);
     if (start.getTime() <= now.getTime()) {
-      start = new TZDate(today.getFullYear(), today.getMonth(), today.getDate() + 1, DEFAULT_HOUR, 0, tz);
+      start = new TZDate(today.getFullYear(), today.getMonth(), today.getDate() + 1, DAY_H, DAY_M, tz);
     }
     dueAt = new Date(start.getTime());
     allDay = true;

@@ -110,14 +110,14 @@ async function run(req: Request) {
     .limit(1000);
   let early = 0;
   for (const rem of upcoming) {
-    const go = alertsToSend(rem, now.getTime());
-    if (!go.length) continue;
-    // If several came due together (e.g. the time was just changed), send the nearest one.
-    const a = go.sort((x, y) => x.min - y.min)[0];
     if (!zones.has(rem.userId)) {
       const [u] = await db.select({ tz: schema.users.timezone }).from(schema.users).where(sql`${schema.users.id} = ${rem.userId}`);
       zones.set(rem.userId, u?.tz ?? "UTC");
     }
+    const go = alertsToSend(rem, now.getTime(), zones.get(rem.userId));
+    if (!go.length) continue;
+    // If several came due together (e.g. the time was just changed), send the nearest one.
+    const a = go.sort((x, y) => x.min - y.min)[0];
     const at = new TZDate(rem.dueAt!, zones.get(rem.userId)!);
     const when = rem.allDay ? format(at, "EEE, MMM d") : format(at, a.min >= 1440 ? "EEE, MMM d 'at' h:mm a" : "h:mm a");
     early += await sendToUser(rem.userId, {

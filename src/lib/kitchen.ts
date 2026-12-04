@@ -8,6 +8,7 @@
 // You get a notification at 9 AM the day before it expires (a week before
 // for the freezer and pantry). Runs on the server and in the browser.
 import { TZDate } from "@date-fns/tz";
+import { parseHHMM } from "./parse";
 
 export type Storage = "fridge" | "freezer" | "pantry";
 export const STORAGES: Storage[] = ["fridge", "freezer", "pantry"];
@@ -79,12 +80,19 @@ export function kitchenDetails(
   return { title: cleanKitchenTitle(parsed.title), storage, expiresOn };
 }
 
-/** When to notify: 9 AM, a day (or a week) before it expires; never in the past. */
-export function kitchenReminderAt(expiresOn: string | null, storage: Storage | null, tz: string, now = new Date()): Date | null {
+/** When to notify: at the all-day time (9 AM by default), a day (or a week) before it expires; never in the past. */
+export function kitchenReminderAt(
+  expiresOn: string | null,
+  storage: Storage | null,
+  tz: string,
+  now = new Date(),
+  allDayTime = "09:00",
+): Date | null {
   if (!expiresOn) return null;
+  const [h, min] = parseHHMM(allDayTime);
   const at9 = (date: string) => {
     const [y, m, d] = date.split("-").map(Number);
-    return new Date(new TZDate(y, m - 1, d, 9, 0, 0, tz).getTime());
+    return new Date(new TZDate(y, m - 1, d, h, min, 0, tz).getTime());
   };
   const lead = LEAD_DAYS[storage ?? "fridge"];
   for (const days of [lead, 1, 0]) {

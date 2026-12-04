@@ -7,6 +7,7 @@ import { mediaKindOf } from "@/lib/lookup";
 import { KITCHEN_TAGS as KITCHEN_WORDS } from "@/lib/kitchen";
 import { kitchenDetails, localDate, STORAGE_ICON, STORAGE_LABEL, expiryLabel } from "@/lib/kitchen";
 import type { CategoryDTO } from "@/lib/types";
+import { useAllDayTime } from "./prefs";
 import { dueLabel } from "./format";
 import { BellIcon, CalendarIcon, CameraIcon, InboxIcon, RepeatIcon } from "./Icons";
 
@@ -30,6 +31,7 @@ export function QuickAdd({
 }) {
   const [text, setText] = useState("");
   const [creator, setCreator] = useState("");
+  const allDayTime = useAllDayTime();
   const [busy, setBusy] = useState(false);
   const [photoStatus, setPhotoStatus] = useState("");
 
@@ -54,11 +56,11 @@ export function QuickAdd({
   const preview = useMemo(() => {
     if (!text.trim()) return null;
     try {
-      return parseReminder(text, { timezone: tz() });
+      return parseReminder(text, { timezone: tz(), allDayTime });
     } catch {
       return null;
     }
-  }, [text]);
+  }, [text, allDayTime]);
 
   const target: { name: string; color: string; kind?: CategoryDTO["kind"] } | null = preview?.categoryTag
     ? matchCategory(preview.categoryTag, categories, defaultCategory?.id) ??

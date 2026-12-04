@@ -1,8 +1,9 @@
 "use client";
 import { useState } from "react";
-import { addDays, addHours, format, nextMonday, startOfDay } from "date-fns";
+import { addDays, addHours, addMinutes, format, nextMonday, startOfDay } from "date-fns";
 import { describeRecurrence, type Freq } from "@/lib/recurrence";
-import { ALERT_PRESETS, describeAlert, MAX_ALERTS, normalizeAlerts } from "@/lib/alerts";
+import { ALERT_PRESETS, ALL_DAY_PRESETS, clockLabel, describeAlert, MAX_ALERTS, normalizeAlerts } from "@/lib/alerts";
+import { useAllDayTime } from "./prefs";
 import type { ReminderDTO } from "@/lib/types";
 import type { Patch } from "./api";
 import { fromInputs, toInputs } from "./format";
@@ -19,10 +20,16 @@ const REPEAT_OPTIONS: { label: string; value: string }[] = [
   { label: "Every year", value: "yearly:1" },
 ];
 
-const at9 = (d: Date) => addHours(startOfDay(d), 9);
+/** That day at the all-day time. */
+const atTime = (d: Date, hhmm: string) => {
+  const [h, m] = hhmm.split(":").map(Number);
+  return addMinutes(addHours(startOfDay(d), h), m);
+};
 
 /** The date, time, repeat, alerts and snooze controls of a reminder, in labeled groups. */
 export function WhenSection({ r, onPatch, field }: { r: ReminderDTO; onPatch: (p: Patch) => void; field: string }) {
+  const allDayTime = useAllDayTime();
+  const at9 = (d: Date) => atTime(d, allDayTime);
   const { date, time } = toInputs(r.dueAt);
   const setDue = (d: Date | null, allDay = r.allDay) => onPatch({ dueAt: d ? d.toISOString() : null, allDay });
   const repeatValue = r.recurrence ? `${r.recurrence.freq}:${r.recurrence.interval}` : "";
@@ -41,13 +48,19 @@ export function WhenSection({ r, onPatch, field }: { r: ReminderDTO; onPatch: (p
     <div className="space-y-3">
       <Group icon={<CalendarIcon width={14} height={14} />} title="Date & time">
         <p className={`text-sm font-medium ${due ? "" : "text-neutral-400"}`} aria-live="polite">{summary}</p>
+        {due && r.allDay && (
+          <p className="-mt-1 text-xs text-neutral-500">
+            All-day reminders go off at {clockLabel(allDayTime)}.{" "}
+            <a href="/settings#all-day" className="font-medium text-blue-600">Change</a>
+          </p>
+        )}
         <div className="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-2">
           <label htmlFor={`date-${r.id}`} className="text-xs font-medium text-neutral-500">Date</label>
           <input
             id={`date-${r.id}`}
             type="date"
             value={date}
-            onChange={(e) => onPatch({ dueAt: fromInputs(e.target.value, r.allDay ? "09:00" : time), allDay: r.allDay || !time })}
+            onChange={(e) => onPatch({ dueAt: fromInputs(e.target.value, r.allDay ? allDayTime : time), allDay: r.allDay || !time })}
             className={`${field} w-full`}
             aria-label="Date"
           />
@@ -58,7 +71,7 @@ export function WhenSection({ r, onPatch, field }: { r: ReminderDTO; onPatch: (p
               type="time"
               value={r.allDay ? "" : time}
               disabled={!date}
-              onChange={(e) => onPatch({ dueAt: fromInputs(date, e.target.value || "09:00"), allDay: !e.target.value })}
+              onChange={(e) => onPatch({ dueAt: fromInputs(date, e.target.value || allDayTime), allDay: !e.target.value })}
               className={`${field} min-w-0 flex-1 disabled:opacity-40`}
               aria-label="Time"
             />
@@ -67,7 +80,7 @@ export function WhenSection({ r, onPatch, field }: { r: ReminderDTO; onPatch: (p
                 type="checkbox"
                 checked={!!date && r.allDay}
                 disabled={!date}
-                onChange={(e) => onPatch({ dueAt: fromInputs(date, "09:00"), allDay: e.target.checked })}
+                onChange={(e) => onPatch({ dueAt: fromInputs(date, e.target.checked ? allDayTime : time), allDay: e.target.checked })}
               />
               All day
             </label>
@@ -120,6 +133,10 @@ export function WhenSection({ r, onPatch, field }: { r: ReminderDTO; onPatch: (p
 /** "At the time" plus any number of earlier alerts; each rings if Alarm is on. */
 function Alerts({ r, onPatch, field }: { r: ReminderDTO; onPatch: (p: Patch) => void; field: string }) {
   const [custom, setCustom] = useState(false);
+  const allDayTime = useAllDayTime();
+  // All-day: alerts are whole days before, at the all-day time.
+  const dayTime = r.allDay ? allDayTime : null;
+  const presets = r.allDay ? ALL_DAY_PRESETS : ALERT_PRESETS;
   const alerts = r.alerts ?? [];
   const add = (min: number) => onPatch({ alerts: normalizeAlerts([...alerts, min]) });
   const kind = r.alarm ? "Alarm" : "Notification";
@@ -132,18 +149,20 @@ function Alerts({ r, onPatch, field }: { r: ReminderDTO; onPatch: (p: Patch) => 
         <ul className="divide-y divide-black/5 text-sm dark:divide-white/10">
           {alerts.map((m) => (
             <li key={m} className="flex items-center justify-between py-1.5">
-              <span>{describeAlert(m)} <span className="text-xs text-neutral-500">· {kind}</span></span>
+              <span>{describeAlert(m, dayTime)} <span className="text-xs text-neutral-500">· {kind}</span></span>
               <button
                 onClick={() => onPatch({ alerts: alerts.filter((x) => x !== m) })}
                 className="rounded-md px-2 py-0.5 text-neutral-500 hover:bg-black/5 dark:hover:bg-white/10"
-                aria-label={`Remove alert ${describeAlert(m)}`}
+                aria-label={`Remove alert ${describeAlert(m, dayTime)}`}
               >
                 ✕
               </button>
             </li>
           ))}
           <li className="flex items-center justify-between py-1.5">
-            <span>At the time <span className="text-xs text-neutral-500">· {kind}</span></span>
+            <span>
+              {dayTime ? `On the day at ${clockLabel(dayTime)}` : "At the time"} <span className="text-xs text-neutral-500">· {kind}</span>
+            </span>
           </li>
         </ul>
       )}
@@ -161,13 +180,13 @@ function Alerts({ r, onPatch, field }: { r: ReminderDTO; onPatch: (p: Patch) => 
             }}
           >
             <input name="n" type="number" min="1" step="1" inputMode="numeric" autoFocus aria-label="How long before" className={`${field} w-16`} />
-            <select name="unit" defaultValue="60" className={field} aria-label="Unit">
-              <option value="1">minutes</option>
-              <option value="60">hours</option>
+            <select name="unit" defaultValue={dayTime ? "1440" : "60"} className={field} aria-label="Unit">
+              {!dayTime && <option value="1">minutes</option>}
+              {!dayTime && <option value="60">hours</option>}
               <option value="1440">days</option>
               <option value="10080">weeks</option>
             </select>
-            <span className="text-sm text-neutral-500">before</span>
+            <span className="text-sm text-neutral-500">before{dayTime ? ` at ${clockLabel(dayTime)}` : ""}</span>
             <QuickBtn submit>Add</QuickBtn>
             <QuickBtn onClick={() => setCustom(false)}>Cancel</QuickBtn>
           </form>
@@ -179,8 +198,8 @@ function Alerts({ r, onPatch, field }: { r: ReminderDTO; onPatch: (p: Patch) => 
             aria-label="Add an alert"
           >
             <option value="">+ Add an alert before…</option>
-            {ALERT_PRESETS.filter((m) => !alerts.includes(m)).map((m) => (
-              <option key={m} value={m}>{describeAlert(m)}</option>
+            {presets.filter((m) => !alerts.includes(m)).map((m) => (
+              <option key={m} value={m}>{describeAlert(m, dayTime)}</option>
             ))}
             <option value="custom">Custom…</option>
           </select>

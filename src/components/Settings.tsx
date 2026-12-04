@@ -6,6 +6,8 @@ import type { CategoryDTO } from "@/lib/types";
 import { treeOrder } from "@/lib/category-tree";
 import { api } from "./api";
 import { ChevronLeft, TrashIcon } from "./Icons";
+import { clockLabel } from "@/lib/alerts";
+import { setAllDayTime } from "./prefs";
 
 type Me = {
   email: string;
@@ -14,6 +16,7 @@ type Me = {
   inboxEmail: string | null;
   vapidPublicKey: string | null;
   timerAlarm: boolean;
+  allDayTime: string;
 };
 
 export default function Settings() {
@@ -46,6 +49,10 @@ export default function Settings() {
         <Notifications vapidKey={me.vapidPublicKey} />
       </Section>
 
+      <Section title="All-day reminders" id="all-day">
+        <AllDayTime initial={me.allDayTime} />
+      </Section>
+
       <Section title="Alarms">
         <AlarmInfo />
       </Section>
@@ -62,7 +69,7 @@ export default function Settings() {
           <Tip ex="📷 + #movies">Type a tag, then tap the camera to add a screenshot: it fills in the book or movie title</Tip>
           <Tip ex="pay rent on the 1st every month #home !nag">All together</Tip>
         </ul>
-        <p className="mt-3 text-xs text-neutral-500">Without a #category, reminders go to your Inbox. A date with no time reminds you at 9 AM. Tap a notification to snooze it or mark it done.</p>
+        <p className="mt-3 text-xs text-neutral-500">Without a #category, reminders go to your Inbox. A date with no time reminds you at {clockLabel(me.allDayTime)} (change it above). Tap a notification to snooze it or mark it done.</p>
       </Section>
 
       <Section title="Categories">
@@ -93,9 +100,9 @@ export default function Settings() {
   );
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+function Section({ title, children, id }: { title: string; children: React.ReactNode; id?: string }) {
   return (
-    <section className="mb-8">
+    <section className="mb-8 scroll-mt-4" id={id}>
       <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-neutral-400">{title}</h2>
       <div className="rounded-2xl border border-black/10 p-4 dark:border-white/10">{children}</div>
     </section>
@@ -298,6 +305,56 @@ function Notifications({ vapidKey }: { vapidKey: string | null }) {
       )}
       {msg && <p className="mt-2 text-neutral-500">{msg}</p>}
       <p className="mt-3 text-xs text-neutral-500">Turn it on for each device you want reminders on (phone, laptop).</p>
+    </div>
+  );
+}
+
+function AllDayTime({ initial }: { initial: string }) {
+  const [time, setTime] = useState(initial);
+  const [saved, setSaved] = useState(initial);
+  const [msg, setMsg] = useState("");
+  const save = async (next: string) => {
+    if (!/^\d{2}:\d{2}$/.test(next) || next === saved) return;
+    setSaved(next);
+    setMsg("Saving…");
+    const res = await fetch("/api/me", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ allDayTime: next }),
+    });
+    const data = (await res.json().catch(() => ({}))) as { moved?: number; error?: string };
+    if (!res.ok) {
+      setSaved(saved);
+      return setMsg(data.error ?? "Couldn’t save. Try again.");
+    }
+    setAllDayTime(next);
+    setMsg(`Saved. ${data.moved ? `Moved ${data.moved} reminder${data.moved === 1 ? "" : "s"} to ${clockLabel(next)}.` : ""}`);
+  };
+  return (
+    <div className="space-y-2 text-sm">
+      <label className="flex flex-wrap items-center gap-3">
+        <span className="font-medium">Go off at</span>
+        <input
+          type="time"
+          value={time}
+          onChange={(e) => setTime(e.target.value)}
+          onBlur={() => save(time)}
+          className="rounded-lg border border-black/10 bg-transparent px-2 py-1.5 dark:border-white/15"
+          aria-label="All-day reminder time"
+        />
+        <button
+          onClick={() => save(time)}
+          disabled={time === saved}
+          className="rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-30"
+        >
+          Save
+        </button>
+      </label>
+      <p className="text-neutral-500">
+        For reminders with a date but no time (“dentist Friday”), and kitchen items. Changing it moves your existing all-day
+        reminders too. Their alerts follow it: “1 day before” goes off the day before at this time.
+      </p>
+      {msg && <p className="text-neutral-500" role="status">{msg}</p>}
     </div>
   );
 }

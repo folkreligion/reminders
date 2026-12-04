@@ -101,7 +101,7 @@ export function AlarmOverlay({
   const earlyList = ringingList.length
     ? []
     : reminders.flatMap((x) => {
-        const a = ringingAlert(x, now);
+        const a = ringingAlert(x, now, Intl.DateTimeFormat().resolvedOptions().timeZone);
         return a ? [{ r: x, a }] : [];
       });
   const early = earlyList[0]?.a ?? null;

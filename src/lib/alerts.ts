@@ -1,7 +1,12 @@
 // Extra alerts before a reminder's time ("1 day before", "1 hour before").
 // Shared by the server (sending them) and the app (ringing early alarms).
 
+import { TZDate } from "@date-fns/tz";
+import { subDays } from "date-fns";
+
 export const ALERT_PRESETS = [5, 10, 15, 30, 60, 120, 1440, 2880, 10080];
+/** All-day reminders: whole days before, at the all-day time. */
+export const ALL_DAY_PRESETS = [1440, 2880, 4320, 10080, 20160];
 export const MAX_ALERTS = 6;
 const MAX_MINUTES = 4 * 7 * 24 * 60; // 4 weeks
 
@@ -15,8 +20,18 @@ export function normalizeAlerts(list: number[]) {
   return [...new Set(ok)].sort((a, b) => b - a).slice(0, MAX_ALERTS);
 }
 
-/** "15 min before", "1 hour before", "2 days before", "1 week before" */
-export function describeAlert(min: number) {
+/** "9:00 AM" from "09:00" */
+export function clockLabel(hhmm: string) {
+  const [h, m] = hhmm.split(":").map(Number);
+  return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+}
+
+/**
+ * "15 min before", "1 hour before", "2 days before", "1 week before"; for an
+ * all-day reminder (given its time), "1 day before at 9:00 AM".
+ */
+export function describeAlert(min: number, allDayTime?: string | null): string {
+  if (allDayTime && min % 1440 === 0) return `${describeAlert(min)} at ${clockLabel(allDayTime)}`;
   const unit = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
   if (min % 10080 === 0) return `${unit(min / 10080, "week")} before`;
   if (min % 1440 === 0) return `${unit(min / 1440, "day")} before`;
@@ -27,11 +42,13 @@ export function describeAlert(min: number) {
 
 /** "In 1 hour", "Tomorrow"-style lead text for an early alert's notification. */
 export function leadText(min: number) {
+  if (min === 1440) return "Tomorrow";
   return `In ${describeAlert(min).replace(/ before$/, "").replace(/^1 (\w+)$/, "1 $1")}`;
 }
 
 type Alertable = {
   dueAt: Date | string | null;
+  allDay?: boolean;
   alerts: number[];
   alertsSent?: number[];
   alertsDone?: number[];
@@ -42,11 +59,18 @@ type Alertable = {
   timerStartedAt?: unknown;
 };
 
-/** Each early alert with the time (ms) it goes off. */
-export function alertTimes(r: Alertable) {
+/**
+ * Each early alert with the time (ms) it goes off. With the time zone, an
+ * all-day reminder's "2 days before" is the same clock time 2 days earlier,
+ * even across a daylight-saving change.
+ */
+export function alertTimes(r: Alertable, tz?: string) {
   if (!r.dueAt || r.snoozedFrom || r.timerStartedAt) return [];
   const due = +new Date(r.dueAt);
-  const list = r.alerts.map((min) => ({ min, at: due - min * 60_000 }));
+  const list = r.alerts.map((min) => ({
+    min,
+    at: r.allDay && tz && min % 1440 === 0 ? subDays(new TZDate(due, tz), min / 1440).getTime() : due - min * 60_000,
+  }));
   // A snoozed early alarm comes back once, at the snooze time.
   if (r.alertSnoozedUntil) {
     const at = +new Date(r.alertSnoozedUntil);
@@ -56,19 +80,19 @@ export function alertTimes(r: Alertable) {
 }
 
 /** Early alerts that should be sent now (server, every minute). */
-export function alertsToSend(r: Alertable, now: number) {
+export function alertsToSend(r: Alertable, now: number, tz?: string) {
   if (!r.dueAt || r.completedAt) return [];
   const due = +new Date(r.dueAt);
   const sent = new Set(r.alertsSent ?? []);
-  return alertTimes(r).filter((a) => a.at <= now && now - a.at < SEND_WINDOW_MS && now < due && !sent.has(a.at));
+  return alertTimes(r, tz).filter((a) => a.at <= now && now - a.at < SEND_WINDOW_MS && now < due && !sent.has(a.at));
 }
 
 /** The early alarm ringing now in the open app, if any (latest first). */
-export function ringingAlert(r: Alertable & { alarm: boolean }, now: number) {
+export function ringingAlert(r: Alertable & { alarm: boolean }, now: number, tz?: string) {
   if (!r.alarm || !r.dueAt || r.completedAt) return null;
   const due = +new Date(r.dueAt);
   const done = new Set(r.alertsDone ?? []);
-  const live = alertTimes(r).filter((a) => a.at <= now && now - a.at < RING_WINDOW_MS && now < due && !done.has(a.at));
+  const live = alertTimes(r, tz).filter((a) => a.at <= now && now - a.at < RING_WINDOW_MS && now < due && !done.has(a.at));
   return live.sort((a, b) => b.at - a.at)[0] ?? null;
 }
 

@@ -1,6 +1,8 @@
 "use client";
 import { addDaysToDate, expiryLabel, LEAD_DAYS, localDate, STORAGE_ICON, STORAGE_LABEL, STORAGES, type Storage } from "@/lib/kitchen";
 import type { ReminderDTO } from "@/lib/types";
+import { clockLabel } from "@/lib/alerts";
+import { useAllDayTime } from "./prefs";
 import type { Patch } from "./api";
 
 const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -19,6 +21,7 @@ export function ExpiryBadge({ expiresOn }: { expiresOn: string }) {
 
 /** Where it's kept and when it expires, in a kitchen item's details. */
 export function KitchenFields({ r, onPatch, field }: { r: ReminderDTO; onPatch: (p: Patch) => void; field: string }) {
+  const allDayTime = useAllDayTime();
   const storage: Storage = r.storage ?? "fridge";
   const today = todayLocal();
   const set = (expiresOn: string | null) => onPatch({ expiresOn, ...(r.storage ? {} : { storage }) });
@@ -64,7 +67,7 @@ export function KitchenFields({ r, onPatch, field }: { r: ReminderDTO; onPatch: 
       </div>
       <p className="text-xs text-neutral-500">
         {r.expiresOn
-          ? `${expiryLabel(r.expiresOn, today).text}. You'll get a reminder ${lead === 1 ? "the day before" : "a week before"} at 9 AM.`
+          ? `${expiryLabel(r.expiresOn, today).text}. You'll get a reminder ${lead === 1 ? "the day before" : "a week before"} at ${clockLabel(allDayTime)}.`
           : "No expiration date. Pick one to get a reminder before it goes bad."}
       </p>
     </div>

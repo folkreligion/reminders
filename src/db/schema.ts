@@ -26,6 +26,8 @@ export const users = pgTable("users", {
   inboxToken: text("inbox_token").notNull().unique(),
   // Whether new timers ring as alarms unless the reminder says otherwise.
   timerAlarm: boolean("timer_alarm").notNull().default(true),
+  // When all-day reminders (a date with no time) go off, "HH:MM" local time.
+  allDayTime: text("all_day_time").notNull().default("09:00"),
   createdAt: ts("created_at").notNull().defaultNow(),
 });
 

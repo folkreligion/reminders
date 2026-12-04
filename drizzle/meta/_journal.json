@@ -57,6 +57,13 @@
       "when": 1796357059492,
       "tag": "0007_alert_snooze",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796357473971,
+      "tag": "0008_all_day_time",
+      "breakpoints": true
     }
   ]
 }

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { alertsToSend, describeAlert, normalizeAlerts, ringingAlert } from "./alerts";
+import { alertsToSend, alertTimes, describeAlert, normalizeAlerts, ringingAlert } from "./alerts";
 
 const MIN = 60_000;
 
@@ -44,4 +44,30 @@ test("a snoozed early alarm rings again at the snooze time, once", () => {
   assert.deepEqual(alertsToSend({ ...r, alertsSent: [now - 10 * MIN] }, now + 10 * MIN).map((a) => a.min), [40]);
   // A snooze past the due time is ignored; the reminder's own alarm takes over.
   assert.equal(ringingAlert({ ...r, alertSnoozedUntil: new Date(now + 60 * MIN) }, now + 55 * MIN), null);
+});
+
+test("all-day alerts: same clock time N days earlier, across daylight saving", async () => {
+  const { TZDate } = await import("@date-fns/tz");
+  const tz = "America/Chicago";
+  // Due Mon Nov 3 2025 at 9:00 AM; DST ended Sun Nov 2.
+  const due = new TZDate(2025, 10, 3, 9, 0, 0, tz);
+  const [a] = alertTimes({ dueAt: new Date(due.getTime()), allDay: true, alerts: [2880] }, tz);
+  const at = new TZDate(a.at, tz);
+  assert.equal(`${at.getDate()} ${at.getHours()}:${at.getMinutes()}`, "1 9:0");
+  assert.equal(describeAlert(1440, "18:30"), "1 day before at 6:30 PM");
+  assert.equal(describeAlert(60, "09:00"), "1 hour before");
+});
+
+test("all-day time: parsed dates and kitchen reminders use it", async () => {
+  const { parseReminder } = await import("./parse");
+  const { kitchenReminderAt } = await import("./kitchen");
+  const { TZDate } = await import("@date-fns/tz");
+  const tz = "America/Chicago";
+  const now = new Date(new TZDate(2026, 11, 4, 8, 0, 0, tz).getTime());
+  const r = parseReminder("dentist friday", { timezone: tz, now, allDayTime: "07:30" });
+  const d = new TZDate(r.dueAt!.getTime(), tz);
+  assert.equal(`${d.getDay()} ${d.getHours()}:${d.getMinutes()}`, "5 7:30");
+  assert.equal(r.allDay, true);
+  const k = new TZDate(kitchenReminderAt("2026-12-10", "fridge", tz, now, "18:00")!.getTime(), tz);
+  assert.equal(`${k.getDate()} ${k.getHours()}`, "9 18");
 });

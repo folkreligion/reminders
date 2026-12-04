@@ -1,0 +1,1 @@
+ALTER TABLE "users" ADD COLUMN "all_day_time" text DEFAULT '09:00' NOT NULL;
