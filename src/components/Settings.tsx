@@ -58,6 +58,7 @@ export default function Settings() {
           <Tip ex="pasta timer 12 min">A countdown that notifies you when it ends (also 1h30m, 45s)</Tip>
           <Tip ex="laundry alarm 40 min, !alarm">Rings as an alarm until you stop it</Tip>
           <Tip ex="!quiet">No alarm, just a notification</Tip>
+          <Tip ex="leftover chili, milk exp 12/20 #fridge">Kitchen: tracks when food expires and reminds you the day before</Tip>
           <Tip ex="📷 + #movies">Type a tag, then tap the camera to add a screenshot: it fills in the book or movie title</Tip>
           <Tip ex="pay rent on the 1st every month #home !nag">All together</Tip>
         </ul>
@@ -66,6 +67,10 @@ export default function Settings() {
 
       <Section title="Categories">
         <Categories cats={cats} setCats={setCats} />
+        <p className="mt-3 text-xs text-neutral-500">
+          <b>List</b> hides dates, timers and repeats behind a toggle (good for books and movies). <b>Kitchen</b> tracks
+          expiration dates by fridge, freezer and pantry.
+        </p>
       </Section>
 
       <Section title="Account">
@@ -374,6 +379,16 @@ function Categories({ cats, setCats }: { cats: CategoryDTO[]; setCats: (c: Categ
             onBlur={(e) => e.target.value.trim() && e.target.value !== c.name && update(c, { name: e.target.value.trim() })}
             className="min-w-0 flex-1 rounded-lg border border-transparent bg-transparent px-2 py-1 text-sm hover:border-black/10 focus:border-blue-500 focus:outline-none dark:hover:border-white/15"
           />
+          <select
+            aria-label={`Type of ${c.name}`}
+            value={c.kind}
+            onChange={(e) => update(c, { kind: e.target.value as CategoryDTO["kind"] })}
+            className="rounded-lg border border-black/10 bg-transparent px-1.5 py-1 text-xs text-neutral-600 dark:border-white/15 dark:text-neutral-300"
+          >
+            <option value="normal">Reminders</option>
+            <option value="list">List (dates hidden)</option>
+            <option value="kitchen">Kitchen</option>
+          </select>
           <button aria-label="Move up" onClick={() => move(i, -1)} className="px-1 text-neutral-400 hover:text-neutral-700">↑</button>
           <button aria-label="Move down" onClick={() => move(i, 1)} className="px-1 text-neutral-400 hover:text-neutral-700">↓</button>
           <button

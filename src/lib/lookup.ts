@@ -12,9 +12,32 @@ export type Suggestion = {
   creator: string | null; // author or director
   year: number | null;
   kind: Kind;
-  url: string;
+  url: string; // the main link (first of links)
+  links: Link[]; // e.g. Goodreads and Wikipedia for a book
   score: number; // 0..~1.5, higher is a better match
 };
+
+export type Link = { label: string; url: string };
+
+const LINK_ORDER = ["Goodreads", "Wikipedia", "Open Library"];
+
+/** A label for a link in notes, from its address. */
+export function linkLabel(url: string) {
+  try {
+    const host = new URL(url).hostname.replace(/^www\./, "");
+    if (host.endsWith("goodreads.com")) return "Goodreads";
+    if (host.endsWith("wikipedia.org")) return "Wikipedia";
+    if (host.endsWith("openlibrary.org")) return "Open Library";
+    if (host.endsWith("imdb.com")) return "IMDb";
+    if (host.endsWith("letterboxd.com")) return "Letterboxd";
+    return host;
+  } catch {
+    return "Link";
+  }
+}
+
+const goodreadsSearch = (title: string, creator: string | null) =>
+  `https://www.goodreads.com/search?q=${encodeURIComponent([title, creator].filter(Boolean).join(" "))}`;
 
 const UA = "RemindersApp/1.0 (personal reminders app)";
 
@@ -108,19 +131,34 @@ async function getJson(f: Fetch, url: string, ms: number): Promise<unknown> {
   }
 }
 
-type Found = Omit<Suggestion, "score"> & { boost: number };
+type Found = Omit<Suggestion, "score" | "url"> & { boost: number };
 
 async function searchOpenLibrary(f: Fetch, q: string): Promise<Found[]> {
-  const url = `https://openlibrary.org/search.json?title=${encodeURIComponent(q)}&limit=4&fields=key,title,author_name,first_publish_year,edition_count`;
+  const url = `https://openlibrary.org/search.json?title=${encodeURIComponent(q)}&limit=4&fields=key,title,author_name,first_publish_year,edition_count,id_goodreads`;
   const data = (await getJson(f, url, 4000)) as {
-    docs?: { key: string; title: string; author_name?: string[]; first_publish_year?: number; edition_count?: number }[];
+    docs?: {
+      key: string;
+      title: string;
+      author_name?: string[];
+      first_publish_year?: number;
+      edition_count?: number;
+      id_goodreads?: string[];
+    }[];
   } | null;
   return (data?.docs ?? []).map((d) => ({
     title: d.title,
     creator: d.author_name?.[0] ?? null,
     year: d.first_publish_year ?? null,
     kind: "book" as const,
-    url: `https://openlibrary.org${d.key}`,
+    links: [
+      {
+        label: "Goodreads",
+        // Any edition's page leads to the book; without an id, a Goodreads search.
+        url: d.id_goodreads?.[0]
+          ? `https://www.goodreads.com/book/show/${d.id_goodreads[0]}`
+          : goodreadsSearch(d.title, d.author_name?.[0] ?? null),
+      },
+    ],
     // Popular books have many editions; obscure same-name ones have one or two.
     boost: Math.min(0.25, Math.log10((d.edition_count ?? 1) + 1) * 0.1),
   }));
@@ -144,7 +182,7 @@ async function searchWikipedia(f: Fetch, q: string): Promise<Found[]> {
       creator: by,
       year,
       kind,
-      url: `https://en.wikipedia.org/wiki/${encodeURIComponent(p.title.replace(/ /g, "_"))}`,
+      links: [{ label: "Wikipedia", url: `https://en.wikipedia.org/wiki/${encodeURIComponent(p.title.replace(/ /g, "_"))}` }],
       boost: 0.25, // has a Wikipedia article: well known
     });
   }
@@ -167,7 +205,9 @@ export async function lookupScreenshot(text: string, f: Fetch = fetch): Promise<
     }),
   );
 
-  const best = new Map<string, Suggestion>();
+  const best = new Map<string, Omit<Suggestion, "url">>();
+  // Every result for the same book/title, so links from each source can be combined.
+  const same = new Map<string, Found[]>();
   for (const { s, cand, rank } of results.flat()) {
     let score = similarity(s.title, cand);
     if (score < 0.5) continue;
@@ -185,6 +225,7 @@ export async function lookupScreenshot(text: string, f: Fetch = fetch): Promise<
     if (hint && s.kind === hint) score += 0.15;
     score -= rank * 0.03; // earlier lines are more likely the title
     const key = `${s.kind === "book" ? "book" : "screen"}:${norm(s.title)}`;
+    same.set(key, [...(same.get(key) ?? []), s]);
     const prev = best.get(key);
     // Prefer the better score; on a tie keep the one with more details.
     if (!prev || score > prev.score + 0.01 || (Math.abs(score - prev.score) <= 0.01 && !prev.creator && s.creator)) {
@@ -192,7 +233,25 @@ export async function lookupScreenshot(text: string, f: Fetch = fetch): Promise<
       best.set(key, { ...rest, score: Math.round(score * 100) / 100 });
     }
   }
-  return [...best.values()].filter((s) => s.score >= 0.9).sort((a, b) => b.score - a.score).slice(0, 3);
+  return [...best.entries()]
+    .filter(([, s]) => s.score >= 0.9)
+    .sort(([, a], [, b]) => b.score - a.score)
+    .slice(0, 3)
+    .map(([key, s]) => {
+      const all = same.get(key) ?? [];
+      // Books: Goodreads + Wikipedia when both exist. Same title by a different
+      // author is a different book, so only merge when the authors agree.
+      const surname = (c: string | null) => (c ? tokens(c).at(-1) : null);
+      const links = new Map<string, string>();
+      for (const x of [s, ...all]) {
+        if (x !== s && x.creator && s.creator && surname(x.creator) !== surname(s.creator)) continue;
+        for (const l of x.links) if (!links.has(l.label)) links.set(l.label, l.url);
+      }
+      if (s.kind === "book" && !links.has("Goodreads")) links.set("Goodreads", goodreadsSearch(s.title, s.creator));
+      const list = [...links].map(([label, url]) => ({ label, url }));
+      list.sort((a, b) => (LINK_ORDER.indexOf(a.label) + 1 || 99) - (LINK_ORDER.indexOf(b.label) + 1 || 99));
+      return { ...s, creator: s.creator ?? all.find((x) => x.creator)?.creator ?? null, links: list, url: list[0].url };
+    });
 }
 
 /** Words around the title that say what kind of thing it is. */
@@ -205,6 +264,24 @@ export function kindHint(full: string): Kind | null {
 }
 
 export const KIND_LABEL: Record<Kind, string> = { book: "Book", movie: "Movie", show: "TV show" };
+
+/** The lines a match adds to a reminder's notes. */
+export function matchNotes(s: Pick<Suggestion, "kind" | "creator" | "year" | "links">) {
+  return [describeSuggestion(s), ...s.links.map((l) => `${l.label}: ${l.url}`)].join("\n");
+}
+
+/** Links in a reminder's notes, with labels, for buttons. */
+export function linksInNotes(notes: string): Link[] {
+  const seen = new Set<string>();
+  const out: Link[] = [];
+  for (const m of notes.matchAll(/https?:\/\/[^\s<>"')]+/g)) {
+    const url = m[0].replace(/[.,;:!?]+$/, "");
+    if (seen.has(url)) continue;
+    seen.add(url);
+    out.push({ label: linkLabel(url), url });
+  }
+  return out;
+}
 
 /** One-line summary for a reminder's notes, e.g. "Book · Andy Weir · 2021". */
 export function describeSuggestion(s: Pick<Suggestion, "kind" | "creator" | "year">) {

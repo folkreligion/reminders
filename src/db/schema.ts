@@ -1,6 +1,7 @@
 import {
   boolean,
   customType,
+  date,
   index,
   integer,
   jsonb,
@@ -12,6 +13,8 @@ import {
 import type { Recurrence } from "@/lib/recurrence";
 
 const ts = (name: string) => timestamp(name, { withTimezone: true });
+
+export type CategoryKind = "normal" | "list" | "kitchen";
 
 export const users = pgTable("users", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -35,6 +38,9 @@ export const categories = pgTable(
     name: text("name").notNull(),
     color: text("color").notNull(),
     position: integer("position").notNull().default(0),
+    // "normal": reminders with dates. "list": dates hidden (books, movies).
+    // "kitchen": food with expiration dates, grouped by fridge/freezer/pantry.
+    kind: text("kind").$type<CategoryKind>().notNull().default("normal"),
     createdAt: ts("created_at").notNull().defaultNow(),
   },
   (t) => [index("categories_user_idx").on(t.userId)],
@@ -69,6 +75,9 @@ export const reminders = pgTable(
     // For repeating reminders: the occurrence this one was created from.
     previousId: uuid("previous_id"),
     source: text("source").notNull().default("app"),
+    // Kitchen items: the date it expires (no time) and where it's kept.
+    expiresOn: date("expires_on", { mode: "string" }),
+    storage: text("storage").$type<"fridge" | "freezer" | "pantry">(),
     createdAt: ts("created_at").notNull().defaultNow(),
     updatedAt: ts("updated_at").notNull().defaultNow(),
   },

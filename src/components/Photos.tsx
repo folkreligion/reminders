@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { describeSuggestion, lookupScreenshot, type Suggestion } from "@/lib/lookup";
+import { describeSuggestion, linksInNotes, lookupScreenshot, matchNotes, type Suggestion } from "@/lib/lookup";
 import type { PhotoDTO, ReminderDTO } from "@/lib/types";
 import type { Patch } from "./api";
 import { CameraIcon, TrashIcon } from "./Icons";
@@ -23,10 +23,38 @@ export function PhotoThumb({ photo, count }: { photo: PhotoDTO; count: number })
 
 /** Notes with the match's details on top, keeping anything the person wrote. */
 export function notesWithMatch(notes: string, s: Suggestion) {
-  const head = `${describeSuggestion(s)}\n${s.url}`;
-  // Drop an earlier match (a "Book · …" / "Movie · …" line and its link).
-  const rest = notes.replace(/^(Book|Movie|TV show)( · [^\n]*)?\n(https?:\/\/\S+)\n?/, "").trim();
+  const head = matchNotes(s);
+  // Drop an earlier match: a "Book · …" / "Movie · …" line and the links under it.
+  const lines = notes.split("\n");
+  if (/^(Book|Movie|TV show)( · .*)?$/.test(lines[0] ?? "")) {
+    lines.shift();
+    while (lines.length && /^([\w ]+: )?https?:\/\/\S+$/.test(lines[0].trim())) lines.shift();
+  }
+  const rest = lines.join("\n").trim();
   return rest ? `${head}\n\n${rest}` : head;
+}
+
+/** Buttons for the links in a reminder's notes (Goodreads, Wikipedia…). */
+export function LinkButtons({ notes, dark = false }: { notes: string; dark?: boolean }) {
+  const links = linksInNotes(notes).slice(0, 4);
+  if (!links.length) return null;
+  return (
+    <div className="flex flex-col gap-1.5">
+      {links.map((l) => (
+        <a
+          key={l.url}
+          href={l.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-sm font-medium ${
+            dark ? "bg-white/15 text-white" : "bg-blue-50 text-blue-700 hover:bg-blue-100 dark:bg-blue-950 dark:text-blue-300"
+          }`}
+        >
+          {l.label} <span aria-hidden>↗</span>
+        </a>
+      ))}
+    </div>
+  );
 }
 
 /** Photos section in a reminder's details. */
@@ -34,21 +62,26 @@ export function PhotoPanel({
   r,
   onPatch,
   onPhotosChange,
+  findMatches = true,
 }: {
   r: ReminderDTO;
   onPatch: (p: Patch) => void;
   onPhotosChange: (photos: PhotoDTO[]) => void;
+  /** Look up books and movies in photos (not for kitchen items). */
+  findMatches?: boolean;
 }) {
   const photos = r.photos ?? [];
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const [matches, setMatches] = useState<Suggestion[] | null>(() => recentMatches.get(r.id) ?? null);
   const [viewing, setViewing] = useState<PhotoDTO | null>(null);
+  const [asked, setAsked] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const latest = useRef(photos);
   latest.current = photos;
 
   async function find(text: string) {
+    setAsked(true);
     setStatus("Looking it up…");
     const found = await lookupScreenshot(text).catch(() => []);
     recentMatches.set(r.id, found);
@@ -67,7 +100,7 @@ export function PhotoPanel({
         onPhotosChange([...latest.current, photo]);
         if (text) lastText = text;
       }
-      if (lastText) await find(lastText);
+      if (lastText && findMatches) await find(lastText);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -87,6 +120,7 @@ export function PhotoPanel({
         onPhotosChange(latest.current.map((p) => (p.id === saved.id ? saved : p)));
       }
       if (!text) {
+        setAsked(true);
         setMatches([]);
         return;
       }
@@ -98,6 +132,11 @@ export function PhotoPanel({
     }
   }
 
+  // Leave out the match already in use (its link is in the notes).
+  const others = matches?.filter((s) => !r.notes.includes(s.url)) ?? null;
+  // Opened later with nothing new to offer: stay quiet. Asked just now: say so.
+  const shown = others && (others.length || asked) ? others : null;
+
   const pick = (s: Suggestion) => {
     onPatch({ title: s.title, notes: notesWithMatch(r.notes, s) });
     setMatches(null);
@@ -107,13 +146,16 @@ export function PhotoPanel({
   return (
     <div className="space-y-2">
       {photos.length > 0 && (
-        <div className="flex flex-wrap gap-2">
-          {photos.map((p) => (
-            <button key={p.id} onClick={() => setViewing(p)} aria-label="View photo">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={photoUrl(p.id, true)} alt="" className="h-20 w-20 rounded-xl object-cover ring-1 ring-black/10 dark:ring-white/10" />
-            </button>
-          ))}
+        <div className="flex items-start gap-3">
+          <div className="flex flex-wrap gap-2">
+            {photos.map((p) => (
+              <button key={p.id} onClick={() => setViewing(p)} aria-label="View photo">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={photoUrl(p.id, true)} alt="" className="h-20 w-20 rounded-xl object-cover ring-1 ring-black/10 dark:ring-white/10" />
+              </button>
+            ))}
+          </div>
+          <LinkButtons notes={r.notes} />
         </div>
       )}
 
@@ -130,7 +172,7 @@ export function PhotoPanel({
             onChange={(e) => e.target.files?.length && add(e.target.files)}
           />
         </label>
-        {photos.length > 0 && !status && (
+        {photos.length > 0 && !status && findMatches && (
           <button onClick={findFromPhotos} className="rounded-lg px-2.5 py-1 text-sm font-medium text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950">
             Find book or movie
           </button>
@@ -139,12 +181,12 @@ export function PhotoPanel({
       </div>
       {error && <p className="text-xs text-red-600">{error}</p>}
 
-      {matches && (
+      {shown && (
         <div className="rounded-xl border border-black/10 p-2 dark:border-white/15">
-          {matches.length ? (
+          {shown.length ? (
             <>
               <p className="px-1 pb-1 text-xs font-medium text-neutral-500">Is it one of these? Tap to use it as the title.</p>
-              {matches.map((s) => (
+              {shown.map((s) => (
                 <button
                   key={s.url}
                   onClick={() => pick(s)}
@@ -156,7 +198,9 @@ export function PhotoPanel({
               ))}
             </>
           ) : (
-            <p className="px-1 text-xs text-neutral-500">No book or movie found in the photo’s text. Type the title above.</p>
+            <p className="px-1 text-xs text-neutral-500">
+              {matches?.length ? "No other matches found. Type the title above if this isn’t it." : "No book or movie found in the photo’s text. Type the title above."}
+            </p>
           )}
           <button onClick={() => setMatches(null)} className="mt-1 px-1 text-xs text-neutral-400">Dismiss</button>
         </div>
@@ -165,6 +209,7 @@ export function PhotoPanel({
       {viewing && (
         <PhotoViewer
           photo={viewing}
+          notes={r.notes}
           onClose={() => setViewing(null)}
           onDelete={async () => {
             if (!confirm("Delete this photo?")) return;
@@ -182,7 +227,7 @@ export function PhotoPanel({
   );
 }
 
-function PhotoViewer({ photo, onClose, onDelete }: { photo: PhotoDTO; onClose: () => void; onDelete: () => void }) {
+function PhotoViewer({ photo, notes, onClose, onDelete }: { photo: PhotoDTO; notes: string; onClose: () => void; onDelete: () => void }) {
   useEffect(() => {
     const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     document.addEventListener("keydown", key);
@@ -196,6 +241,11 @@ function PhotoViewer({ photo, onClose, onDelete }: { photo: PhotoDTO; onClose: (
         </button>
         <button onClick={onClose} className="rounded-lg px-3 py-1.5 text-sm font-semibold">Done</button>
       </div>
+      {linksInNotes(notes).length > 0 && (
+        <div className="flex justify-center px-3 pb-2 [&>div]:flex-row">
+          <LinkButtons notes={notes} dark />
+        </div>
+      )}
       <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-2" onClick={onClose}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={photoUrl(photo.id)} alt="" className="max-h-full max-w-full object-contain" onClick={(e) => e.stopPropagation()} />

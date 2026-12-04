@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { candidateLines, kindFromDescription, kindHint, lookupScreenshot, similarity } from "./lookup";
+import { candidateLines, kindFromDescription, kindHint, linksInNotes, lookupScreenshot, matchNotes, similarity } from "./lookup";
 
 // Fake Open Library + Wikipedia so tests don't touch the network.
 function fakeFetch(ol: Record<string, unknown[]>, wiki: Record<string, unknown[]>): typeof fetch {
@@ -88,4 +88,33 @@ test("a same-name book isn't suggested for a movie screenshot when Wikipedia is 
   );
   assert.equal((await lookupScreenshot("Project Hail Mary\nWant to Read", g))[0]?.title, "Project Hail Mary");
   assert.equal((await lookupScreenshot("Project Hail Mary", g))[0]?.title, "Project Hail Mary");
+});
+
+test("a book gets Goodreads and Wikipedia links when both exist", async () => {
+  const f = fakeFetch(
+    { "project hail mary": [{ key: "/works/X1", title: "Project Hail Mary", author_name: ["Andy Weir"], first_publish_year: 2021, edition_count: 60, id_goodreads: ["54493401"] }] },
+    { "project hail mary": [
+      { title: "Project Hail Mary", description: "2021 novel by Andy Weir" },
+      { title: "Project Hail Mary (film)", description: "2026 film by Phil Lord and Christopher Miller" },
+    ] },
+  );
+  const [top] = await lookupScreenshot("Project Hail Mary\nAndy Weir\nWant to Read", f);
+  assert.equal(top.kind, "book");
+  assert.deepEqual(top.links, [
+    { label: "Goodreads", url: "https://www.goodreads.com/book/show/54493401" },
+    { label: "Wikipedia", url: "https://en.wikipedia.org/wiki/Project_Hail_Mary" },
+  ]);
+  const notes = matchNotes(top);
+  assert.equal(notes.split("\n")[0], "Book · Andy Weir · 2021");
+  assert.deepEqual(linksInNotes(notes).map((l) => l.label), ["Goodreads", "Wikipedia"]);
+});
+
+test("a book without a Goodreads id gets a Goodreads search link; no Wikipedia if none", async () => {
+  const f = fakeFetch(
+    { "the seven husbands of evelyn hugo": [{ key: "/works/E1", title: "The Seven Husbands of Evelyn Hugo", author_name: ["Taylor Jenkins Reid"], edition_count: 40 }] },
+    {},
+  );
+  const [top] = await lookupScreenshot("The Seven Husbands of Evelyn Hugo\nTaylor Jenkins Reid", f);
+  assert.deepEqual(top.links.map((l) => l.label), ["Goodreads"]);
+  assert.match(top.links[0].url, /^https:\/\/www\.goodreads\.com\/search\?q=The%20Seven%20Husbands/);
 });

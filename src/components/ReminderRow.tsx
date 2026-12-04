@@ -8,6 +8,8 @@ import { CategoryPicker } from "./CategoryPicker";
 import { dueLabel, fromInputs, isOverdue, toInputs } from "./format";
 import { BellIcon, FolderIcon, MailIcon, RepeatIcon, SnoozeIcon, TimerIcon, TrashIcon } from "./Icons";
 import { PhotoPanel, PhotoThumb } from "./Photos";
+import { ExpiryBadge, KitchenFields } from "./Kitchen";
+import { STORAGE_ICON, STORAGE_LABEL } from "@/lib/kitchen";
 import { hasActiveTimer, SnoozeMenu, snoozeOptions, TIMER_PRESETS, TimerBadge } from "./snooze";
 
 type Props = {
@@ -164,10 +166,12 @@ export function ReminderRow(props: Props) {
 }
 
 function Meta({ r, cat, overdue }: { r: ReminderDTO; cat: CategoryDTO | null; overdue: boolean }) {
-  if (!r.dueAt && !cat && !r.nag && !r.alarm && r.source !== "email" && !r.notes) return null;
+  if (!r.dueAt && !r.expiresOn && !cat && !r.nag && !r.alarm && r.source !== "email" && !r.notes) return null;
   return (
     <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-neutral-500">
-      {r.dueAt && hasActiveTimer(r) ? (
+      {r.expiresOn && !r.completedAt ? (
+        <ExpiryBadge expiresOn={r.expiresOn} />
+      ) : r.expiresOn ? null : r.dueAt && hasActiveTimer(r) ? (
         <TimerBadge r={r} />
       ) : r.dueAt ? (
         <span className={overdue ? "font-medium text-red-600" : ""}>
@@ -175,6 +179,9 @@ function Meta({ r, cat, overdue }: { r: ReminderDTO; cat: CategoryDTO | null; ov
           {soonLabel(r) ?? dueLabel(r.dueAt, r.allDay)}
         </span>
       ) : null}
+      {r.storage && cat && (
+        <span>{STORAGE_ICON[r.storage]} {STORAGE_LABEL[r.storage]}</span>
+      )}
       {r.recurrence && (
         <span className="inline-flex items-center gap-0.5" title={describeRecurrence(r.recurrence)}>
           <RepeatIcon />
@@ -230,6 +237,11 @@ function Editor({ r, categories, onPatch, onDelete, onOpen, onPhotosChange }: Pr
   const at9 = (d: Date) => addHours(startOfDay(d), 9);
 
   const field = "rounded-lg border border-black/10 bg-transparent px-2 py-1.5 text-sm dark:border-white/15";
+  // Lists (books, movies) and the Kitchen keep the date, timer and repeat
+  // controls behind a toggle.
+  const kind = categories.find((c) => c.id === r.categoryId)?.kind ?? "normal";
+  const [more, setMore] = useState(kind === "list" && !!r.dueAt);
+  const showSchedule = kind === "normal" || more;
 
   return (
     <div className="space-y-3 border-t border-black/5 px-3 pb-3 pt-3 dark:border-white/10">
@@ -250,8 +262,22 @@ function Editor({ r, categories, onPatch, onDelete, onOpen, onPhotosChange }: Pr
         className={`${field} w-full resize-y`}
       />
 
-      <PhotoPanel r={r} onPatch={onPatch} onPhotosChange={onPhotosChange} />
+      <PhotoPanel r={r} onPatch={onPatch} onPhotosChange={onPhotosChange} findMatches={kind !== "kitchen"} />
 
+      {kind === "kitchen" && <KitchenFields r={r} onPatch={onPatch} field={field} />}
+
+      {kind !== "normal" && (
+        <button
+          onClick={() => setMore((m) => !m)}
+          aria-expanded={more}
+          className="inline-flex items-center gap-1 text-sm font-medium text-blue-600"
+        >
+          <span className={`inline-block transition-transform ${more ? "rotate-90" : ""}`}>›</span>
+          {kind === "kitchen" ? "More options" : r.dueAt ? "Date & time" : "Add a date or time"}
+        </button>
+      )}
+
+      {showSchedule && (<>
       <div className="flex flex-wrap items-center gap-2">
         <input
           type="date"
@@ -348,6 +374,10 @@ function Editor({ r, categories, onPatch, onDelete, onOpen, onPhotosChange }: Pr
           </select>
         )}
 
+      </div>
+      </>)}
+
+      <div className="flex flex-wrap items-center gap-2">
         <select
           value={r.categoryId ?? ""}
           onChange={(e) => onPatch({ categoryId: e.target.value || null })}

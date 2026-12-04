@@ -3,6 +3,7 @@ import { useMemo, useRef, useState } from "react";
 import { parseReminder } from "@/lib/parse";
 import { describeDuration } from "@/lib/duration";
 import { describeRecurrence } from "@/lib/recurrence";
+import { KITCHEN_TAGS, kitchenDetails, localDate, STORAGE_ICON, STORAGE_LABEL, expiryLabel } from "@/lib/kitchen";
 import type { CategoryDTO } from "@/lib/types";
 import { dueLabel } from "./format";
 import { BellIcon, CalendarIcon, CameraIcon, InboxIcon, RepeatIcon } from "./Icons";
@@ -12,7 +13,12 @@ const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 export function matchCategory(tag: string, cats: CategoryDTO[]) {
   const norm = (s: string) => s.toLowerCase().replace(/[\s_-]+/g, "");
   const t = norm(tag);
-  return cats.find((c) => norm(c.name) === t) ?? cats.find((c) => norm(c.name).startsWith(t)) ?? null;
+  return (
+    cats.find((c) => norm(c.name) === t) ??
+    (KITCHEN_TAGS.includes(t) ? cats.find((c) => c.kind === "kitchen") : undefined) ??
+    cats.find((c) => norm(c.name).startsWith(t)) ??
+    null
+  );
 }
 
 export function QuickAdd({
@@ -57,9 +63,14 @@ export function QuickAdd({
     }
   }, [text]);
 
-  const target = preview?.categoryTag
+  const target: { name: string; color: string; kind?: CategoryDTO["kind"] } | null = preview?.categoryTag
     ? matchCategory(preview.categoryTag, categories) ?? { name: `${preview.categoryTag} (new)`, color: "#64748b" }
     : defaultCategory;
+  // Kitchen: show where it goes and when it expires instead of a due date.
+  const kitchen = useMemo(
+    () => (preview && target?.kind === "kitchen" ? kitchenDetails(text, preview, { timezone: tz() }) : null),
+    [preview, target?.kind, text],
+  );
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -82,7 +93,13 @@ export function QuickAdd({
           ref={input}
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder="Add a reminder…  e.g. call mom sunday 6pm #family"
+          placeholder={
+            defaultCategory?.kind === "kitchen"
+              ? "Add food…  e.g. leftover chili, milk exp 12/20"
+              : defaultCategory?.kind === "list"
+                ? `Add to ${defaultCategory.name}… or tap 📷 for a screenshot`
+                : "Add a reminder…  e.g. call mom sunday 6pm #family"
+          }
           aria-label="New reminder"
           enterKeyHint="done"
           autoComplete="off"
@@ -109,8 +126,13 @@ export function QuickAdd({
       )}
       {preview && !photoStatus && (
         <div className="mt-2 flex flex-wrap items-center gap-1.5 px-1 text-xs text-neutral-600 dark:text-neutral-400" aria-live="polite">
-          <span className="font-medium text-neutral-800 dark:text-neutral-200">{preview.title}</span>
-          {preview.timer && preview.dueAt ? (
+          <span className="font-medium text-neutral-800 dark:text-neutral-200">{kitchen?.title ?? preview.title}</span>
+          {kitchen ? (
+            <>
+              <Chip>{STORAGE_ICON[kitchen.storage]} {STORAGE_LABEL[kitchen.storage]}</Chip>
+              <Chip>{kitchen.expiresOn ? expiryLabel(kitchen.expiresOn, localDate(new Date(), tz())).text : "No expiration date"}</Chip>
+            </>
+          ) : preview.timer && preview.dueAt ? (
             <Chip className="text-blue-700 dark:text-blue-400">⏱ {describeDuration(preview.dueAt.getTime() - Date.now())} timer</Chip>
           ) : preview.dueAt ? (
             <Chip><CalendarIcon width={12} height={12} />{dueLabel(preview.dueAt.toISOString(), preview.allDay)}</Chip>

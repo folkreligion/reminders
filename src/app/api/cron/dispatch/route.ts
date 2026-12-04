@@ -1,5 +1,6 @@
 import { and, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { getDb, schema } from "@/db";
+import { daysBetween, localDate, STORAGE_LABEL } from "@/lib/kitchen";
 import { sendToUser } from "@/lib/push";
 
 export const dynamic = "force-dynamic";
@@ -40,9 +41,30 @@ async function run(req: Request) {
     )
     .limit(500);
 
+  const zones = new Map<string, string>();
+  const userIds = [...new Set(due.map((d) => d.userId))];
+  if (userIds.length) {
+    const us = await db.select({ id: schema.users.id, tz: schema.users.timezone }).from(schema.users).where(inArray(schema.users.id, userIds));
+    for (const u of us) zones.set(u.id, u.tz);
+  }
+
   let sent = 0;
   for (const rem of due) {
     const again = rem.notifiedAt !== null;
+    if (rem.expiresOn) {
+      // Kitchen item: say when it expires.
+      const n = daysBetween(localDate(now, zones.get(rem.userId) ?? "UTC"), rem.expiresOn);
+      const when = n < 0 ? "Expired" : n === 0 ? "Expires today" : n === 1 ? "Expires tomorrow" : `Expires in ${n} days`;
+      sent += await sendToUser(rem.userId, {
+        title: `Use soon: ${rem.title}`,
+        body: `${when}${rem.storage ? ` · ${STORAGE_LABEL[rem.storage]}` : ""}. Tap to mark it used or snooze.`,
+        tag: rem.id,
+        reminderId: rem.id,
+        renotify: true,
+        url: `/?r=${rem.id}`,
+      });
+      continue;
+    }
     const body = rem.alarm
       ? "Alarm. Tap to stop or snooze."
       : again

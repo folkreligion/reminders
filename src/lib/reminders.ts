@@ -1,7 +1,8 @@
 import "server-only";
 import { and, asc, eq, gte, isNull, or, sql } from "drizzle-orm";
 import { getDb, schema } from "@/db";
-import type { Category, Reminder, User } from "@/db/schema";
+import type { Category, CategoryKind, Reminder, User } from "@/db/schema";
+import { KITCHEN_TAGS, kitchenDetails, kitchenReminderAt, type Storage } from "./kitchen";
 import { parseReminder } from "./parse";
 import { nextOccurrence, type Recurrence } from "./recurrence";
 import type { CategoryDTO, PhotoDTO, ReminderDTO } from "./types";
@@ -27,12 +28,14 @@ export function toDTO(r: Reminder, photos?: PhotoDTO[]): ReminderDTO {
     source: r.source,
     timerStartedAt: r.timerStartedAt?.toISOString() ?? null,
     snoozedFrom: r.snoozedFrom?.toISOString() ?? null,
+    expiresOn: r.expiresOn ?? null,
+    storage: r.storage ?? null,
     createdAt: r.createdAt.toISOString(),
   };
 }
 
 export function categoryDTO(c: Category): CategoryDTO {
-  return { id: c.id, name: c.name, color: c.color, position: c.position };
+  return { id: c.id, name: c.name, color: c.color, position: c.position, kind: c.kind };
 }
 
 export async function listCategories(userId: string) {
@@ -44,7 +47,14 @@ export async function listCategories(userId: string) {
     .orderBy(asc(categories.position), asc(categories.createdAt));
 }
 
-export async function createCategory(userId: string, name: string) {
+/** A sensible type for a new category from its name. */
+export function kindForName(name: string): CategoryKind {
+  if (/^(kitchen|pantry|fridge|freezer|food|leftovers?)$/i.test(name.trim())) return "kitchen";
+  if (/\b(movies?|books?|films?|reading|to read|watch ?list|shows?|tv)\b/i.test(name)) return "list";
+  return "normal";
+}
+
+export async function createCategory(userId: string, name: string, kind: CategoryKind = kindForName(name)) {
   const db = await getDb();
   const existing = await listCategories(userId);
   const [c] = await db
@@ -54,6 +64,7 @@ export async function createCategory(userId: string, name: string) {
       name: name.trim().slice(0, 60),
       color: PALETTE[existing.length % PALETTE.length],
       position: existing.length,
+      kind,
     })
     .returning();
   return c;
@@ -68,7 +79,11 @@ export async function resolveCategoryTag(userId: string, tag: string) {
   const norm = (s: string) => s.toLowerCase().replace(/[\s_-]+/g, "");
   const t = norm(tag);
   const all = await listCategories(userId);
-  const hit = all.find((c) => norm(c.name) === t) ?? all.find((c) => norm(c.name).startsWith(t));
+  const exact = all.find((c) => norm(c.name) === t);
+  if (exact) return exact;
+  // #leftovers, #fridge, #pantry… go to the Kitchen.
+  if (KITCHEN_TAGS.includes(t)) return all.find((c) => c.kind === "kitchen") ?? createCategory(userId, "Kitchen", "kitchen");
+  const hit = all.find((c) => norm(c.name).startsWith(t));
   if (hit) return hit;
   const pretty = tag.replace(/[_-]+/g, " ").replace(/^./, (ch) => ch.toUpperCase());
   return createCategory(userId, pretty);
@@ -83,11 +98,14 @@ export async function createFromText(
   // A suggested title (e.g. from a photo) is used unless the text has its own,
   // so "#movies" plus a screenshot becomes the movie's name.
   const ownTitle = /[\p{L}\p{N}]/u.test(text.replace(/(^|\s)[#!][\p{L}\p{N}_-]+/gu, " ")) ? parsed.title : "";
-  const title = (ownTitle || opts.title?.trim() || parsed.title).slice(0, 500);
-  if (!title) throw new Error("Nothing to add");
-  let categoryId = opts.categoryId ?? null;
-  if (parsed.categoryTag) categoryId = (await resolveCategoryTag(user.id, parsed.categoryTag)).id;
-  if (categoryId) await assertCategory(user.id, categoryId);
+  if (!ownTitle && !opts.title?.trim() && !parsed.title) throw new Error("Nothing to add");
+  let category: Category | null = null;
+  if (parsed.categoryTag) category = await resolveCategoryTag(user.id, parsed.categoryTag);
+  else if (opts.categoryId) category = await assertCategory(user.id, opts.categoryId);
+  const categoryId = category?.id ?? null;
+  // Kitchen: the date is when it expires; you're reminded a bit before.
+  const kitchen = category?.kind === "kitchen" ? kitchenDetails(text, parsed, { timezone: user.timezone }) : null;
+  const title = ((kitchen && ownTitle ? kitchen.title : ownTitle) || opts.title?.trim() || parsed.title).slice(0, 500);
   const db = await getDb();
   const [r] = await db
     .insert(reminders)
@@ -96,11 +114,13 @@ export async function createFromText(
       categoryId,
       title,
       notes: (opts.notes ?? "").slice(0, 5000),
-      dueAt: parsed.dueAt,
-      allDay: parsed.allDay,
-      recurrence: parsed.recurrence,
+      dueAt: kitchen ? kitchenReminderAt(kitchen.expiresOn, kitchen.storage, user.timezone) : parsed.dueAt,
+      allDay: kitchen ? false : parsed.allDay,
+      recurrence: kitchen ? null : parsed.recurrence,
       nag: parsed.nag,
-      timerStartedAt: parsed.timer ? new Date() : null,
+      timerStartedAt: parsed.timer && !kitchen ? new Date() : null,
+      expiresOn: kitchen?.expiresOn ?? null,
+      storage: kitchen?.storage ?? null,
       alarm: parsed.alarm ?? (parsed.timer ? user.timerAlarm : false),
       source: opts.source ?? "app",
     })
@@ -111,10 +131,11 @@ export async function createFromText(
 async function assertCategory(userId: string, categoryId: string) {
   const db = await getDb();
   const [c] = await db
-    .select({ id: categories.id })
+    .select()
     .from(categories)
     .where(and(eq(categories.id, categoryId), eq(categories.userId, userId)));
   if (!c) throw new Error("Unknown category");
+  return c;
 }
 
 /** Open reminders plus anything completed in the last 30 days. */
@@ -153,6 +174,9 @@ export type ReminderPatch = Partial<{
   timerSeconds: number | null;
   /** Ring as an alarm until stopped. */
   alarm: boolean;
+  /** Kitchen: YYYY-MM-DD it expires (the reminder moves to match), or null. */
+  expiresOn: string | null;
+  storage: Storage | null;
 }>;
 
 export async function updateReminder(user: User, id: string, patch: ReminderPatch) {
@@ -170,6 +194,16 @@ export async function updateReminder(user: User, id: string, patch: ReminderPatc
   if (patch.alarm !== undefined) set.alarm = patch.alarm;
   if (patch.nagMinutes !== undefined) set.nagMinutes = Math.min(24 * 60, Math.max(1, Math.round(patch.nagMinutes)));
   if (patch.categoryId !== undefined) set.categoryId = patch.categoryId;
+  if (patch.storage !== undefined) set.storage = patch.storage;
+  if ((patch.expiresOn !== undefined || patch.storage !== undefined) && patch.dueAt === undefined) {
+    const expiresOn = patch.expiresOn !== undefined ? patch.expiresOn : current.expiresOn;
+    if (patch.expiresOn !== undefined) set.expiresOn = patch.expiresOn;
+    set.dueAt = kitchenReminderAt(expiresOn, set.storage ?? current.storage ?? "fridge", user.timezone);
+    set.allDay = false;
+    set.notifiedAt = null;
+    set.timerStartedAt = null;
+    set.snoozedFrom = null;
+  }
   if (patch.dueAt !== undefined) {
     // Choosing a new time by hand replaces any timer or snooze.
     set.dueAt = patch.dueAt ? new Date(patch.dueAt) : null;

@@ -3,13 +3,15 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { format, startOfDay } from "date-fns";
 import { APP_NAME } from "@/lib/brand";
-import { candidateLines, describeSuggestion, lookupScreenshot } from "@/lib/lookup";
+import { candidateLines, describeSuggestion, lookupScreenshot, matchNotes } from "@/lib/lookup";
 import type { CategoryDTO, PhotoDTO, ReminderDTO } from "@/lib/types";
 import { AlarmOverlay } from "./AlarmOverlay";
 import { api, type Patch } from "./api";
 import { CalendarView } from "./CalendarView";
 import { dayLabel, endOfToday } from "./format";
 import { CalendarIcon, GearIcon, InboxIcon, LogIcon, MenuIcon, PlusIcon, StarIcon, UpcomingIcon } from "./Icons";
+import { STORAGE_ICON, STORAGE_LABEL, STORAGES } from "@/lib/kitchen";
+import { todayLocal } from "./Kitchen";
 import { readText, recentMatches, shrinkImage, uploadPhoto } from "./photo-tools";
 import { QuickAdd } from "./QuickAdd";
 import { ReminderRow } from "./ReminderRow";
@@ -178,7 +180,7 @@ export default function App() {
       const title = m?.title ?? candidateLines(ocr)[0] ?? "Photo";
       status("Saving…");
       const blob = await shrinkImage(file);
-      const r = await api.add(text, categoryId, { title, notes: m ? `${describeSuggestion(m)}\n${m.url}` : undefined });
+      const r = await api.add(text, categoryId, { title, notes: m ? matchNotes(m) : undefined });
       let photo: PhotoDTO;
       try {
         photo = await uploadPhoto(r.id, blob, ocr);
@@ -263,9 +265,18 @@ export default function App() {
   const visible = (r: ReminderDTO) => !r.completedAt || lingering.has(r.id);
   const open = reminders.filter(visible);
   const eod = endOfToday();
-  const today = open.filter((r) => r.dueAt && new Date(r.dueAt) <= eod);
+  // Food that expires today (or already has) belongs in Today even if its reminder time passed.
+  const todayStr = todayLocal();
+  const today = open.filter((r) => (r.dueAt && new Date(r.dueAt) <= eod) || (!!r.expiresOn && r.expiresOn <= todayStr));
+  const isLate = (r: ReminderDTO) =>
+    r.dueAt
+      ? new Date(r.dueAt) < startOfDay(new Date()) || (!r.allDay && new Date(r.dueAt) < new Date())
+      : !!r.expiresOn && r.expiresOn < todayStr;
   const inbox = open.filter((r) => !r.categoryId);
-  const overdueCount = today.filter((r) => new Date(r.dueAt!) < startOfDay(new Date()) || (!r.allDay && new Date(r.dueAt!) < new Date())).length;
+  // Kitchen items' reminder dates are just "a day before it expires": keep them
+  // out of Upcoming and the calendar (they still show in Today when due).
+  const isKitchen = (r: ReminderDTO) => !!r.categoryId && catById.get(r.categoryId)?.kind === "kitchen";
+  const overdueCount = today.filter(isLate).length;
 
   const rowProps = (r: ReminderDTO, showCategory: boolean) => ({
     r,
@@ -300,8 +311,9 @@ export default function App() {
     case "today": {
       title = "Today";
       const sod = startOfDay(new Date());
-      const overdue = today.filter((r) => new Date(r.dueAt!) < sod).sort(byDue);
-      const rest = today.filter((r) => new Date(r.dueAt!) >= sod).sort(byDue);
+      const before = (r: ReminderDTO) => (r.dueAt ? new Date(r.dueAt) < sod : !!r.expiresOn && r.expiresOn < todayStr);
+      const overdue = today.filter(before).sort(byDue);
+      const rest = today.filter((r) => !before(r)).sort(byDue);
       body = (
         <>
           {overdue.length > 0 && (
@@ -318,7 +330,7 @@ export default function App() {
     }
     case "upcoming": {
       title = "Upcoming";
-      const later = open.filter((r) => r.dueAt && new Date(r.dueAt) > eod).sort(byDue);
+      const later = open.filter((r) => r.dueAt && new Date(r.dueAt) > eod && !isKitchen(r)).sort(byDue);
       const groups: { label: string; items: ReminderDTO[] }[] = [];
       for (const r of later) {
         const d = new Date(r.dueAt!);
@@ -344,7 +356,7 @@ export default function App() {
       title = "Calendar";
       body = (
         <CalendarView
-          reminders={reminders.filter((r) => r.dueAt)}
+          reminders={reminders.filter((r) => r.dueAt && !isKitchen(r))}
           categories={categories}
           renderList={(items, projected) => (
             <>
@@ -371,7 +383,9 @@ export default function App() {
     }
     case "category":
       title = currentCategory?.name ?? "Category";
-      body = currentCategory ? (
+      body = currentCategory?.kind === "kitchen" ? (
+        <KitchenView row={rowProps} items={open.filter((r) => r.categoryId === view.id)} />
+      ) : currentCategory ? (
         <List
           row={rowProps}
           items={open.filter((r) => r.categoryId === view.id).sort(byDue)}
@@ -542,6 +556,36 @@ function List({
       </ul>
     );
   return empty ? <p className="px-2 py-10 text-center text-sm text-neutral-400">{empty}</p> : null;
+}
+
+/** Kitchen: grouped by fridge / freezer / pantry, soonest to expire first. */
+function KitchenView({ items, row }: { items: ReminderDTO[]; row: (r: ReminderDTO, showCategory: boolean) => RowProps }) {
+  if (!items.length)
+    return (
+      <div className="px-2 py-10 text-center text-sm text-neutral-400">
+        <p>Nothing in the kitchen yet.</p>
+        <p className="mt-2">
+          Try “leftover chili” (keeps 4 days), “milk exp 12/20”, or “rice best by march #pantry”. You’ll get a reminder before
+          things go bad.
+        </p>
+      </div>
+    );
+  const byExpiry = (a: ReminderDTO, b: ReminderDTO) =>
+    (a.expiresOn ?? "9999").localeCompare(b.expiresOn ?? "9999") || +new Date(a.createdAt) - +new Date(b.createdAt);
+  return (
+    <>
+      {STORAGES.map((s) => {
+        const group = items.filter((r) => (r.storage ?? "fridge") === s).sort(byExpiry);
+        if (!group.length) return null;
+        return (
+          <div key={s}>
+            <SectionHead>{STORAGE_ICON[s]} {STORAGE_LABEL[s]}</SectionHead>
+            <List row={row} items={group} showCategory={false} />
+          </div>
+        );
+      })}
+    </>
+  );
 }
 
 function stripCompleted(p: Patch) {

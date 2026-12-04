@@ -12,6 +12,7 @@ const Patch = z
     name: z.string().trim().min(1).max(60),
     color: z.string().regex(/^#[0-9a-f]{6}$/i),
     position: z.number().int().min(0),
+    kind: z.enum(["normal", "list", "kitchen"]),
   })
   .partial();
 

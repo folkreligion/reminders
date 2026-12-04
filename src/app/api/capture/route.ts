@@ -1,7 +1,7 @@
 import { handler, HttpError } from "@/lib/auth";
 import { userByToken } from "@/lib/capture";
 import { extractCaptureForm, extractCaptureText } from "@/lib/capture-text";
-import { candidateLines, describeSuggestion, lookupScreenshot } from "@/lib/lookup";
+import { candidateLines, describeSuggestion, lookupScreenshot, matchNotes } from "@/lib/lookup";
 import { addPhoto, imageFromForm, MAX_UPLOAD_BYTES, PhotoError } from "@/lib/photos";
 import { categoryDTO, createFromText, deleteReminder, listCategories, toDTO } from "@/lib/reminders";
 import type { PhotoDTO } from "@/lib/types";
@@ -63,7 +63,7 @@ export const POST = handler(async (req: Request) => {
     if (match) {
       title = match.title;
       detail = describeSuggestion(match);
-      notes = [detail, match.url, notes].filter(Boolean).join("\n");
+      notes = [matchNotes(match), notes].filter(Boolean).join("\n\n");
     } else {
       title = candidateLines(imageText)[0] ?? "Photo";
     }

@@ -15,6 +15,9 @@ export type ReminderDTO = {
   source: string;
   timerStartedAt: string | null;
   snoozedFrom: string | null;
+  /** Kitchen items: YYYY-MM-DD it expires, and where it's kept. */
+  expiresOn: string | null;
+  storage: "fridge" | "freezer" | "pantry" | null;
   createdAt: string;
   /** Only present when the server loaded them (the list does; most updates don't). */
   photos?: PhotoDTO[];
@@ -33,4 +36,6 @@ export type CategoryDTO = {
   name: string;
   color: string;
   position: number;
+  /** normal: dated reminders · list: dates hidden (books, movies) · kitchen: expiration dates */
+  kind: "normal" | "list" | "kitchen";
 };

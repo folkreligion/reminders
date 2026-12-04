@@ -29,7 +29,7 @@ export const POST = handler(async (req: Request) => {
     .insert(schema.users)
     .values({ email, passwordHash: await bcrypt.hash(password, 10), timezone, inboxToken: newToken() })
     .returning();
-  for (const name of ["Personal", "Work", "Errands"]) await createCategory(user.id, name);
+  for (const name of ["Personal", "Work", "Errands", "Kitchen"]) await createCategory(user.id, name);
 
   (await cookies()).set(SESSION_COOKIE, await signSession(user.id), sessionCookieOptions);
   return Response.json({ ok: true });

@@ -28,6 +28,8 @@ export type Patch = Partial<{
   snoozeUntil: string;
   timerSeconds: number | null;
   alarm: boolean;
+  expiresOn: string | null;
+  storage: "fridge" | "freezer" | "pantry" | null;
 }>;
 
 export const api = {
@@ -42,7 +44,7 @@ export const api = {
     }),
   remove: (id: string) => req(`/api/reminders/${id}`, { method: "DELETE" }),
   addCategory: (name: string) => req<CategoryDTO>("/api/categories", { method: "POST", body: JSON.stringify({ name }) }),
-  updateCategory: (id: string, patch: Partial<Pick<CategoryDTO, "name" | "color" | "position">>) =>
+  updateCategory: (id: string, patch: Partial<Pick<CategoryDTO, "name" | "color" | "position" | "kind">>) =>
     req<CategoryDTO>(`/api/categories/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
   removeCategory: (id: string) => req(`/api/categories/${id}`, { method: "DELETE" }),
 };
