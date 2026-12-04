@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { format, startOfDay } from "date-fns";
 import { APP_NAME } from "@/lib/brand";
 import { candidateLines, describeSuggestion, lookupScreenshot, matchNotes } from "@/lib/lookup";
@@ -34,6 +34,7 @@ type Toast = { msg: string; action?: { label: string; run: () => void } } | null
 
 export default function App() {
   const [reminders, setReminders] = useState<ReminderDTO[]>([]);
+  const patchSeq = useRef(new Map<string, number>());
   const [categories, setCategories] = useState<CategoryDTO[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [view, setViewState] = useState<View>({ kind: "inbox" });
@@ -168,9 +169,9 @@ export default function App() {
     setTimeout(() => setOpenId(r.id), 0);
   }
 
-  async function add(text: string, categoryId: string | null) {
+  async function add(text: string, categoryId: string | null, extra: { creator?: string } = {}) {
     try {
-      const r = await api.add(text, categoryId);
+      const r = await api.add(text, categoryId, extra);
       setReminders((rs) => [...rs, r]);
       const cat = await categoryOf(r);
       if (!isHere(r)) setToast({ msg: `Added to ${cat ? catLabel(cat, categories) : "Inbox"}` });
@@ -224,6 +225,10 @@ export default function App() {
   async function patch(id: string, p: Patch) {
     const before = reminders.find((r) => r.id === id);
     if (!before) return;
+    // Replies can arrive out of order: only the newest edit's reply may
+    // overwrite what's on screen, so a slow earlier save can't undo a later one.
+    const mine = (patchSeq.current.get(id) ?? 0) + 1;
+    patchSeq.current.set(id, mine);
     const optimistic: ReminderDTO = { ...before, ...stripCompleted(p) };
     if (p.snoozeUntil) Object.assign(optimistic, { dueAt: p.snoozeUntil, allDay: false, snoozedFrom: before.snoozedFrom ?? before.dueAt });
     if (p.timerSeconds) {
@@ -231,6 +236,10 @@ export default function App() {
       Object.assign(optimistic, { dueAt: new Date(now + p.timerSeconds * 1000).toISOString(), allDay: false, timerStartedAt: new Date(now).toISOString(), snoozedFrom: null });
     }
     if (p.timerSeconds === null) optimistic.timerStartedAt = null;
+    if (p.dismissAlert) {
+      delete (optimistic as Partial<Patch>).dismissAlert;
+      optimistic.alertsDone = [...(before.alertsDone ?? []), p.dismissAlert];
+    }
     if (p.snoozeUntil) setToast({ msg: `Snoozed until ${format(new Date(p.snoozeUntil), "EEE h:mm a")}` });
     if (p.completed !== undefined) optimistic.completedAt = p.completed ? new Date().toISOString() : null;
     setReminders((rs) => rs.map((r) => (r.id === id ? optimistic : r)));
@@ -247,7 +256,9 @@ export default function App() {
     }
     try {
       const res = await api.update(id, p);
+      const latest = patchSeq.current.get(id) === mine;
       setReminders((rs) => {
+        if (!latest) return res.spawned ? [...rs, res.spawned] : rs;
         // Updates don't include photos; keep the ones we have.
         const next = rs.map((r) => (r.id === id ? { ...r, ...res.reminder } : r));
         return res.spawned ? [...next, res.spawned] : next;
@@ -571,6 +582,7 @@ export default function App() {
           patch(r.id, { snoozeUntil: at.toISOString() });
         }}
         onSilence={(r) => patch(r.id, { alarm: false })}
+        onDismissEarly={(r, at) => patch(r.id, { dismissAlert: at })}
       />
 
       {toast && (

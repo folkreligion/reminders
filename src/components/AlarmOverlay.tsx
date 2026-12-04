@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { addMinutes, format } from "date-fns";
 import type { ReminderDTO } from "@/lib/types";
+import { leadText, ringingAlert } from "@/lib/alerts";
 import { useNow } from "./snooze";
 
 // One shared <audio> element. Phones only let a page make sound after the
@@ -78,11 +79,14 @@ export function AlarmOverlay({
   onStop,
   onSnooze,
   onSilence,
+  onDismissEarly,
 }: {
   reminders: ReminderDTO[];
   onStop: (r: ReminderDTO) => void;
   onSnooze: (r: ReminderDTO, at: Date) => void;
   onSilence: (r: ReminderDTO) => void;
+  /** Stop an early alarm ("1 hour before"); the reminder stays as it is. */
+  onDismissEarly: (r: ReminderDTO, at: number) => void;
 }) {
   useUnlockAudio();
   const watching = reminders.some((r) => r.alarm && r.dueAt && !r.completedAt);
@@ -90,7 +94,15 @@ export function AlarmOverlay({
   const ringingList = reminders
     .filter((r) => isRinging(r, now))
     .sort((a, b) => +new Date(a.dueAt!) - +new Date(b.dueAt!));
-  const r = ringingList[0];
+  // Early alarms ring only when nothing is due right now.
+  const earlyList = ringingList.length
+    ? []
+    : reminders.flatMap((x) => {
+        const a = ringingAlert(x, now);
+        return a ? [{ r: x, a }] : [];
+      });
+  const early = earlyList[0]?.a ?? null;
+  const r = ringingList[0] ?? earlyList[0]?.r;
   const [blocked, setBlocked] = useState(false);
 
   // Keep the screen awake during an alarm countdown, so the open app can ring on time.
@@ -99,7 +111,7 @@ export function AlarmOverlay({
   );
   useWakeLock(countingDown || !!r);
 
-  const ringId = r?.id;
+  const ringId = r ? `${r.id}:${early?.at ?? "due"}` : undefined;
   useEffect(() => {
     if (!ringId) return;
     const a = alarmAudio();
@@ -136,11 +148,13 @@ export function AlarmOverlay({
       <div className="text-center">
         <div className="animate-bounce text-6xl" aria-hidden>⏰</div>
         <p className="mt-4 text-sm font-semibold uppercase tracking-widest text-white/80">
-          {r.timerStartedAt ? "Timer's up" : "Alarm"} · {format(new Date(r.dueAt!), "h:mm a")}
+          {early ? `${leadText(early.min)} · ${format(new Date(r.dueAt!), "EEE h:mm a")}` : `${r.timerStartedAt ? "Timer's up" : "Alarm"} · ${format(new Date(r.dueAt!), "h:mm a")}`}
         </p>
         <h2 className="mt-2 text-3xl font-bold leading-tight">{r.title}</h2>
         {r.notes && <p className="mt-3 whitespace-pre-wrap text-white/85">{r.notes}</p>}
-        {ringingList.length > 1 && <p className="mt-3 text-sm text-white/80">+{ringingList.length - 1} more ringing</p>}
+        {ringingList.length + earlyList.length > 1 && (
+          <p className="mt-3 text-sm text-white/80">+{ringingList.length + earlyList.length - 1} more ringing</p>
+        )}
         {blocked && (
           <button onClick={startSound} className="mt-6 rounded-full bg-white/20 px-4 py-2 text-sm font-medium">
             🔇 Tap to turn on the sound
@@ -148,6 +162,20 @@ export function AlarmOverlay({
         )}
       </div>
 
+      {early ? (
+        <div className="w-full max-w-sm">
+          <button
+            onClick={() => onDismissEarly(r, early.at)}
+            className="w-full rounded-3xl bg-white py-5 text-2xl font-bold text-red-600 shadow-xl active:scale-[0.98]"
+          >
+            Stop
+          </button>
+          <p className="mt-1 text-center text-xs text-white/75">Still reminds you at {format(new Date(r.dueAt!), "h:mm a")}</p>
+          <button onClick={() => onStop(r)} className="mt-5 w-full rounded-2xl bg-white/20 py-3 text-base font-semibold active:bg-white/30">
+            Mark done
+          </button>
+        </div>
+      ) : (
       <div className="w-full max-w-sm">
         <button
           onClick={() => onStop(r)}
@@ -172,6 +200,7 @@ export function AlarmOverlay({
           Silence (keep the reminder, turn off its alarm)
         </button>
       </div>
+      )}
     </div>
   );
 }

@@ -71,3 +71,42 @@ export function matchTag<T extends TreeCat>(tag: string, cats: T[], contextId?: 
     null
   );
 }
+
+const slug = (s: string) =>
+  s.trim().toLowerCase().replace(/[^\p{L}\p{N}_-]+/gu, "-").replace(/^-+|-+$/g, "");
+
+/** The #tag to type for a category: its name if that's unambiguous here, else "parent/section". */
+export function tagFor<T extends TreeCat>(c: T, cats: T[], contextId?: string | null): string {
+  const own = slug(c.name);
+  if (own && matchTag(own, cats, contextId)?.id === c.id) return own;
+  const p = c.parentId ? cats.find((x) => x.id === c.parentId) : null;
+  if (p) {
+    const path = `${slug(p.name)}/${own}`;
+    if (matchTag(path, cats, contextId)?.id === c.id) return path;
+  }
+  return own;
+}
+
+/**
+ * Categories to offer while a #tag is being typed: names starting with what's
+ * typed, plus the sections of a matching category ("#hou" → House Work,
+ * Basement, Kitchen). The current category's family comes first.
+ */
+export function suggestCategories<T extends TreeCat>(partial: string, cats: T[], contextId?: string | null, limit = 8): T[] {
+  const tree = treeOrder(cats).map((x) => x.c);
+  const ctx = contextId ? cats.find((c) => c.id === contextId) : null;
+  const familyId = ctx ? (ctx.parentId ?? ctx.id) : null;
+  const inFamily = (c: T) => !!familyId && (c.id === familyId || c.parentId === familyId);
+  let out: T[];
+  if (partial.includes("/")) {
+    const [a, b] = partial.split("/").map(norm);
+    const parents = tree.filter((c) => !c.parentId && norm(c.name).startsWith(a));
+    out = tree.filter((c) => c.parentId && parents.some((p) => p.id === c.parentId) && norm(c.name).startsWith(b));
+  } else {
+    const q = norm(partial);
+    const hit = new Set(tree.filter((c) => norm(c.name).startsWith(q)).map((c) => c.id));
+    out = tree.filter((c) => hit.has(c.id) || (q && c.parentId && hit.has(c.parentId)));
+  }
+  out.sort((x, y) => Number(inFamily(y)) - Number(inFamily(x)));
+  return out.slice(0, limit);
+}

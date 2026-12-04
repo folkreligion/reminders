@@ -43,6 +43,13 @@
       "when": 1796352222916,
       "tag": "0005_sections",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796356328902,
+      "tag": "0006_alerts",
+      "breakpoints": true
     }
   ]
 }

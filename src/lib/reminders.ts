@@ -3,10 +3,11 @@ import { and, asc, eq, gte, isNull, or, sql } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import type { Category, CategoryKind, Reminder, User } from "@/db/schema";
 import { matchTag, pathParent } from "./category-tree";
-import { bookFromTyped, isBookCategory } from "./lookup";
+import { mediaFromTyped, mediaKindOf } from "./lookup";
 import { KITCHEN_TAGS, kitchenDetails, kitchenReminderAt, type Storage } from "./kitchen";
 import { parseReminder } from "./parse";
 import { nextOccurrence, type Recurrence } from "./recurrence";
+import { normalizeAlerts, pruneTimes } from "./alerts";
 import type { CategoryDTO, PhotoDTO, ReminderDTO } from "./types";
 
 const { reminders, categories } = schema;
@@ -26,6 +27,8 @@ export function toDTO(r: Reminder, photos?: PhotoDTO[]): ReminderDTO {
     nag: r.nag,
     nagMinutes: r.nagMinutes,
     alarm: r.alarm,
+    alerts: r.alerts ?? [],
+    alertsDone: r.alertsDone ?? [],
     completedAt: r.completedAt?.toISOString() ?? null,
     source: r.source,
     timerStartedAt: r.timerStartedAt?.toISOString() ?? null,
@@ -115,7 +118,7 @@ export async function resolveCategoryTag(userId: string, tag: string, contextId?
 export async function createFromText(
   user: User,
   text: string,
-  opts: { source?: string; categoryId?: string | null; notes?: string; title?: string } = {},
+  opts: { source?: string; categoryId?: string | null; notes?: string; title?: string; creator?: string } = {},
 ) {
   const parsed = parseReminder(text, { timezone: user.timezone });
   // A suggested title (e.g. from a photo) is used unless the text has its own,
@@ -131,10 +134,12 @@ export async function createFromText(
   const kitchen = category?.kind === "kitchen" ? kitchenDetails(text, parsed, { timezone: user.timezone }) : null;
   let title = ((kitchen && ownTitle ? kitchen.title : ownTitle) || opts.title?.trim() || parsed.title).slice(0, 500);
   let notes = opts.notes ?? "";
-  // "The Strangers by Naomi Alderman" in a book list: title and author apart.
-  if (ownTitle && !notes && isBookCategory(category)) {
-    const book = bookFromTyped(title);
-    if (book) ({ title, notes } = book);
+  // Books, movies, TV: "The Strangers by Naomi Alderman", or the author typed
+  // in its own box, keeps title and author apart.
+  const media = mediaKindOf(category);
+  if (ownTitle && !notes && (media || opts.creator?.trim())) {
+    const m = mediaFromTyped(title, media ?? "book", opts.creator);
+    if (m) ({ title, notes } = m);
   }
   const db = await getDb();
   const [r] = await db
@@ -204,6 +209,10 @@ export type ReminderPatch = Partial<{
   timerSeconds: number | null;
   /** Ring as an alarm until stopped. */
   alarm: boolean;
+  /** Extra alerts, minutes before the due time. */
+  alerts: number[];
+  /** Stop an early alarm that's ringing (the time, in ms, it went off). */
+  dismissAlert: number;
   /** Kitchen: YYYY-MM-DD it expires (the reminder moves to match), or null. */
   expiresOn: string | null;
   storage: Storage | null;
@@ -222,6 +231,9 @@ export async function updateReminder(user: User, id: string, patch: ReminderPatc
   if (patch.recurrence !== undefined) set.recurrence = patch.recurrence;
   if (patch.nag !== undefined) set.nag = patch.nag;
   if (patch.alarm !== undefined) set.alarm = patch.alarm;
+  if (patch.alerts !== undefined) set.alerts = normalizeAlerts(patch.alerts);
+  if (patch.dismissAlert !== undefined)
+    set.alertsDone = pruneTimes([...(current.alertsDone ?? []), patch.dismissAlert], Date.now());
   if (patch.nagMinutes !== undefined) set.nagMinutes = Math.min(24 * 60, Math.max(1, Math.round(patch.nagMinutes)));
   if (patch.categoryId !== undefined) set.categoryId = patch.categoryId;
   if (patch.storage !== undefined) set.storage = patch.storage;
@@ -288,6 +300,7 @@ export async function updateReminder(user: User, id: string, patch: ReminderPatc
             nag: set.nag ?? current.nag,
             nagMinutes: set.nagMinutes ?? current.nagMinutes,
             alarm: set.alarm ?? current.alarm,
+            alerts: set.alerts ?? current.alerts,
             previousId: current.id,
             source: current.source,
           })

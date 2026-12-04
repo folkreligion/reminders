@@ -71,6 +71,11 @@ export const reminders = pgTable(
     // Rings until stopped: loud in the open app, a notification every minute otherwise.
     alarm: boolean("alarm").notNull().default(false),
     notifiedAt: ts("notified_at"),
+    // Extra alerts before the due time, in minutes (e.g. [1440, 60] = a day and an hour before).
+    alerts: jsonb("alerts").$type<number[]>().notNull().default([]),
+    // Times (ms) of early alerts already sent, and early alarms stopped in the app.
+    alertsSent: jsonb("alerts_sent").$type<number[]>().notNull().default([]),
+    alertsDone: jsonb("alerts_done").$type<number[]>().notNull().default([]),
     completedAt: ts("completed_at"),
     // Set when a countdown timer was started; dueAt is when it ends.
     timerStartedAt: ts("timer_started_at"),

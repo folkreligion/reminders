@@ -21,6 +21,8 @@ const Body = z.object({
   title: z.string().trim().max(500).optional(),
   categoryId: z.string().uuid().nullable().optional(),
   notes: z.string().max(5000).optional(),
+  // Books/movies/TV: the author or director, typed in its own box.
+  creator: z.string().trim().max(200).optional(),
 });
 
 export const POST = handler(async (req: Request) => {
@@ -31,6 +33,7 @@ export const POST = handler(async (req: Request) => {
     categoryId: parsed.data.categoryId ?? null,
     notes: parsed.data.notes,
     title: parsed.data.title,
+    creator: parsed.data.creator,
   }).catch((e: Error) => {
     if (e.message === "Unknown category" || e.message === "Nothing to add") throw new HttpError(400, e.message);
     throw e;

@@ -1,18 +1,18 @@
 "use client";
 import { useRef, useState } from "react";
-import { addDays, addHours, startOfDay } from "date-fns";
-import { describeRecurrence, type Freq } from "@/lib/recurrence";
+import { describeRecurrence } from "@/lib/recurrence";
 import type { CategoryDTO, PhotoDTO, ReminderDTO } from "@/lib/types";
 import type { Patch } from "./api";
 import { CategoryPicker } from "./CategoryPicker";
-import { dueLabel, fromInputs, isOverdue, toInputs } from "./format";
-import { BellIcon, FolderIcon, MailIcon, RepeatIcon, SnoozeIcon, TimerIcon, TrashIcon } from "./Icons";
+import { dueLabel, isOverdue } from "./format";
+import { BellIcon, FolderIcon, MailIcon, RepeatIcon, SnoozeIcon, TrashIcon } from "./Icons";
 import { PhotoPanel, PhotoThumb } from "./Photos";
+import { WhenSection } from "./WhenSection";
 import { ExpiryBadge, KitchenFields } from "./Kitchen";
 import { STORAGE_ICON, STORAGE_LABEL } from "@/lib/kitchen";
 import { catLabel, treeOrder } from "@/lib/category-tree";
-import { hasActiveTimer, SnoozeMenu, snoozeOptions, TIMER_PRESETS, TimerBadge } from "./snooze";
-import { isBookCategory, joinMediaNotes, refreshSearchLinks, splitByAuthor, splitMediaNotes } from "@/lib/lookup";
+import { hasActiveTimer, SnoozeMenu, TimerBadge } from "./snooze";
+import { mediaKindOf, joinMediaNotes, refreshSearchLinks, splitByAuthor, splitMediaNotes } from "@/lib/lookup";
 
 type Props = {
   r: ReminderDTO;
@@ -218,22 +218,13 @@ function soonLabel(r: ReminderDTO): string | null {
 
 const CREATOR_LABEL = { book: "Author", movie: "Director", show: "Created by" } as const;
 
-const REPEAT_OPTIONS: { label: string; value: string }[] = [
-  { label: "Doesn't repeat", value: "" },
-  { label: "Every day", value: "daily:1" },
-  { label: "Every weekday", value: "weekdays:1" },
-  { label: "Every week", value: "weekly:1" },
-  { label: "Every 2 weeks", value: "weekly:2" },
-  { label: "Every month", value: "monthly:1" },
-  { label: "Every year", value: "yearly:1" },
-];
 
 function Editor({ r, categories, onPatch, onDelete, onOpen, onPhotosChange }: Props) {
   const category = categories.find((c) => c.id === r.categoryId);
   // Books, movies and shows: the details line and links at the top of the
   // notes get their own boxes (Author / Director); the notes box keeps the rest.
   const media = splitMediaNotes(r.notes);
-  const mediaKind = media.head?.kind ?? (isBookCategory(category) ? "book" : null);
+  const mediaKind = media.head?.kind ?? mediaKindOf(category);
   const [title, setTitle] = useState(r.title);
   const [notes, setNotes] = useState(mediaKind ? media.rest : r.notes);
   const [creator, setCreator] = useState(media.head?.creator ?? "");
@@ -243,8 +234,12 @@ function Editor({ r, categories, onPatch, onDelete, onOpen, onPhotosChange }: Pr
     setSeen({ title: r.title, notes: r.notes });
     if (seen.title !== r.title) setTitle(r.title);
     if (seen.notes !== r.notes) {
-      setNotes(mediaKind ? media.rest : r.notes);
-      setCreator(media.head?.creator ?? "");
+      // Only replace what actually changed, so a save of one box (which
+      // refreshes the links) doesn't wipe what's being typed in another.
+      const was = splitMediaNotes(seen.notes);
+      if (!mediaKind) setNotes(r.notes);
+      else if (was.rest !== media.rest) setNotes(media.rest);
+      if ((was.head?.creator ?? "") !== (media.head?.creator ?? "")) setCreator(media.head?.creator ?? "");
     }
   }
   const headFor = (who: string, forTitle: string) =>
@@ -273,14 +268,6 @@ function Editor({ r, categories, onPatch, onDelete, onOpen, onPhotosChange }: Pr
     const full = mediaKind ? joinMediaNotes(media.head, notes) : notes;
     if (full !== r.notes) onPatch({ notes: full });
   };
-  const { date, time } = toInputs(r.dueAt);
-  const repeatValue = r.recurrence ? `${r.recurrence.freq}:${r.recurrence.interval}` : "";
-  const repeatOptions = REPEAT_OPTIONS.some((o) => o.value === repeatValue)
-    ? REPEAT_OPTIONS
-    : [...REPEAT_OPTIONS, { label: describeRecurrence(r.recurrence!), value: repeatValue }];
-
-  const setDue = (d: Date | null, allDay = r.allDay) => onPatch({ dueAt: d ? d.toISOString() : null, allDay });
-  const at9 = (d: Date) => addHours(startOfDay(d), 9);
 
   const field = "rounded-lg border border-black/10 bg-transparent px-2 py-1.5 text-sm dark:border-white/15";
   // Lists (books, movies) and the Kitchen keep the date, timer and repeat
@@ -337,105 +324,7 @@ function Editor({ r, categories, onPatch, onDelete, onOpen, onPhotosChange }: Pr
         </button>
       )}
 
-      {showSchedule && (<>
-      <div className="flex flex-wrap items-center gap-2">
-        <input
-          type="date"
-          value={date}
-          onChange={(e) => onPatch({ dueAt: fromInputs(e.target.value, r.allDay ? "09:00" : time), allDay: r.allDay || !time })}
-          className={field}
-          aria-label="Date"
-        />
-        {date && (
-          <input
-            type="time"
-            value={r.allDay ? "" : time}
-            onChange={(e) => onPatch({ dueAt: fromInputs(date, e.target.value || "09:00"), allDay: !e.target.value })}
-            className={field}
-            aria-label="Time"
-          />
-        )}
-        <QuickBtn onClick={() => setDue(at9(new Date()), true)}>Today</QuickBtn>
-        <QuickBtn onClick={() => setDue(at9(addDays(new Date(), 1)), true)}>Tomorrow</QuickBtn>
-        {r.dueAt && <QuickBtn onClick={() => setDue(addHours(new Date(), 1), false)}>In 1 hr</QuickBtn>}
-        {r.dueAt && <QuickBtn onClick={() => setDue(null)}>No date</QuickBtn>}
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="inline-flex items-center gap-1 text-xs font-medium text-neutral-500">
-          <TimerIcon width={14} height={14} /> Timer
-        </span>
-        {TIMER_PRESETS.map((m) => (
-          <QuickBtn key={m} onClick={() => onPatch({ timerSeconds: m * 60 })}>{m < 60 ? `${m}m` : `${m / 60}h`}</QuickBtn>
-        ))}
-        <form
-          className="inline-flex items-center gap-1"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const min = Number(new FormData(e.currentTarget).get("min"));
-            if (min > 0) onPatch({ timerSeconds: Math.round(min * 60) });
-            e.currentTarget.reset();
-          }}
-        >
-          <input name="min" type="number" min="1" step="any" inputMode="decimal" placeholder="min" aria-label="Timer minutes" className={`${field} w-16`} />
-          <QuickBtn onClick={() => {}} submit>Start</QuickBtn>
-        </form>
-        {hasActiveTimer(r) && <QuickBtn onClick={() => onPatch({ timerSeconds: null })}>Cancel timer</QuickBtn>}
-      </div>
-
-      {r.dueAt && !r.completedAt && (
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1 text-xs font-medium text-neutral-500">
-            <SnoozeIcon width={14} height={14} /> Snooze
-          </span>
-          {snoozeOptions().map((o) => (
-            <QuickBtn key={o.label} onClick={() => onPatch({ snoozeUntil: o.at.toISOString() })}>{o.label}</QuickBtn>
-          ))}
-        </div>
-      )}
-
-      <div className="flex flex-wrap items-center gap-2">
-        <select
-          value={repeatValue}
-          onChange={(e) => {
-            const [freq, n] = e.target.value.split(":");
-            onPatch({
-              recurrence: freq ? { freq: freq as Freq, interval: Number(n) } : null,
-              ...(freq && !r.dueAt ? { dueAt: at9(addDays(new Date(), 1)).toISOString(), allDay: true } : {}),
-            });
-          }}
-          className={field}
-          aria-label="Repeat"
-        >
-          {repeatOptions.map((o) => (
-            <option key={o.value} value={o.value}>{o.label}</option>
-          ))}
-        </select>
-
-        <label className={`${field} flex cursor-pointer items-center gap-2`}>
-          <input type="checkbox" checked={r.alarm} onChange={(e) => onPatch({ alarm: e.target.checked })} />
-          ⏰ Alarm
-        </label>
-
-        <label className={`${field} flex cursor-pointer items-center gap-2`}>
-          <input type="checkbox" checked={r.nag} onChange={(e) => onPatch({ nag: e.target.checked })} />
-          Nag until done
-        </label>
-        {r.nag && (
-          <select
-            value={r.nagMinutes}
-            onChange={(e) => onPatch({ nagMinutes: Number(e.target.value) })}
-            className={field}
-            aria-label="Nag interval"
-          >
-            {[5, 10, 15, 30, 60, 120].map((m) => (
-              <option key={m} value={m}>every {m < 60 ? `${m} min` : `${m / 60} hr`}</option>
-            ))}
-          </select>
-        )}
-
-      </div>
-      </>)}
+      {showSchedule && <WhenSection r={r} onPatch={onPatch} field={field} />}
 
       <div className="flex flex-wrap items-center gap-2">
         <select
@@ -466,10 +355,3 @@ function Editor({ r, categories, onPatch, onDelete, onOpen, onPhotosChange }: Pr
   );
 }
 
-function QuickBtn({ children, onClick, submit }: { children: React.ReactNode; onClick: () => void; submit?: boolean }) {
-  return (
-    <button type={submit ? "submit" : "button"} onClick={onClick} className="rounded-lg bg-black/5 px-2.5 py-1.5 text-xs font-medium hover:bg-black/10 dark:bg-white/10 dark:hover:bg-white/15">
-      {children}
-    </button>
-  );
-}

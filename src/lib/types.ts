@@ -11,6 +11,10 @@ export type ReminderDTO = {
   nag: boolean;
   nagMinutes: number;
   alarm: boolean;
+  /** Extra alerts, in minutes before dueAt. */
+  alerts: number[];
+  /** Times (ms) of early alarms already stopped. */
+  alertsDone: number[];
   completedAt: string | null;
   source: string;
   timerStartedAt: string | null;

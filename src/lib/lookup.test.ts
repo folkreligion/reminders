@@ -170,3 +170,16 @@ test("book details split out of notes and back", async () => {
   });
   assert.equal(bookFromTyped("Dune"), null);
 });
+
+test("media kind from list names; typed author or director", async () => {
+  const { mediaFromTyped, mediaKindOf } = await import("./lookup");
+  assert.equal(mediaKindOf({ kind: "list", name: "Books" }), "book");
+  assert.equal(mediaKindOf({ kind: "list", name: "Movies" }), "movie");
+  assert.equal(mediaKindOf({ kind: "list", name: "TV" }), "show");
+  assert.equal(mediaKindOf({ kind: "normal", name: "Movies" }), null);
+  assert.equal(mediaFromTyped("Stand by Me", "movie"), null);
+  assert.deepEqual(mediaFromTyped("Sinners", "movie", "Ryan Coogler"), {
+    title: "Sinners",
+    notes: "Movie · Ryan Coogler\nIMDb: https://www.imdb.com/find/?q=Sinners",
+  });
+});

@@ -28,6 +28,8 @@ export type Patch = Partial<{
   snoozeUntil: string;
   timerSeconds: number | null;
   alarm: boolean;
+  alerts: number[];
+  dismissAlert: number;
   expiresOn: string | null;
   storage: "fridge" | "freezer" | "pantry" | null;
 }>;
@@ -35,7 +37,7 @@ export type Patch = Partial<{
 export const api = {
   reminders: () => req<ReminderDTO[]>("/api/reminders"),
   categories: () => req<CategoryDTO[]>("/api/categories"),
-  add: (text: string, categoryId: string | null, extra: { title?: string; notes?: string } = {}) =>
+  add: (text: string, categoryId: string | null, extra: { title?: string; notes?: string; creator?: string } = {}) =>
     req<ReminderDTO>("/api/reminders", { method: "POST", body: JSON.stringify({ text, categoryId, ...extra }) }),
   update: (id: string, patch: Patch) =>
     req<{ reminder: ReminderDTO; spawned: ReminderDTO | null }>(`/api/reminders/${id}`, {

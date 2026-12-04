@@ -1,4 +1,7 @@
-import { and, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
+import { and, gt, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
+import { TZDate } from "@date-fns/tz";
+import { format } from "date-fns";
+import { alertsToSend, leadText, pruneTimes } from "@/lib/alerts";
 import { getDb, schema } from "@/db";
 import { daysBetween, localDate, STORAGE_LABEL } from "@/lib/kitchen";
 import { sendToUser } from "@/lib/push";
@@ -12,7 +15,8 @@ export const dynamic = "force-dynamic";
  *
  * A reminder is sent once when due. Alarms repeat every minute, and with
  * nagging on it is sent again every
- * `nagMinutes` until it's marked done.
+ * `nagMinutes` until it's marked done. Early alerts ("1 hour before") are
+ * sent once each, as their time comes.
  */
 async function run(req: Request) {
   const secret = process.env.CRON_SECRET;
@@ -88,7 +92,47 @@ async function run(req: Request) {
       .set({ notifiedAt: now })
       .where(inArray(r.id, due.map((d) => d.id)));
   }
-  return Response.json({ due: due.length, sent });
+
+  // Early alerts: reminders coming up within the longest alert (4 weeks).
+  const upcoming = await db
+    .select()
+    .from(r)
+    .where(
+      and(
+        isNull(r.completedAt),
+        isNotNull(r.dueAt),
+        gt(r.dueAt, now),
+        lte(r.dueAt, sql`now() + interval '29 days'`),
+        sql`jsonb_array_length(${r.alerts}) > 0`,
+      ),
+    )
+    .limit(1000);
+  let early = 0;
+  for (const rem of upcoming) {
+    const go = alertsToSend(rem, now.getTime());
+    if (!go.length) continue;
+    // If several came due together (e.g. the time was just changed), send the nearest one.
+    const a = go.sort((x, y) => x.min - y.min)[0];
+    if (!zones.has(rem.userId)) {
+      const [u] = await db.select({ tz: schema.users.timezone }).from(schema.users).where(sql`${schema.users.id} = ${rem.userId}`);
+      zones.set(rem.userId, u?.tz ?? "UTC");
+    }
+    const at = new TZDate(rem.dueAt!, zones.get(rem.userId)!);
+    const when = rem.allDay ? format(at, "EEE, MMM d") : format(at, a.min >= 1440 ? "EEE, MMM d 'at' h:mm a" : "h:mm a");
+    early += await sendToUser(rem.userId, {
+      title: rem.alarm ? `⏰ ${rem.title}` : rem.title,
+      body: `${leadText(a.min)} · ${when}`,
+      tag: `${rem.id}:${a.at}`,
+      reminderId: rem.id,
+      renotify: true,
+      url: `/?r=${rem.id}`,
+    });
+    await db
+      .update(r)
+      .set({ alertsSent: pruneTimes([...(rem.alertsSent ?? []), ...go.map((x) => x.at)], now.getTime()) })
+      .where(sql`${r.id} = ${rem.id}`);
+  }
+  return Response.json({ due: due.length, sent, early });
 }
 
 export const GET = run;

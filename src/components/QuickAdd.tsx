@@ -3,7 +3,8 @@ import { useMemo, useRef, useState } from "react";
 import { parseReminder } from "@/lib/parse";
 import { describeDuration } from "@/lib/duration";
 import { describeRecurrence } from "@/lib/recurrence";
-import { catLabel, matchTag, pathParent } from "@/lib/category-tree";
+import { catLabel, matchTag, pathParent, sectionsOf, suggestCategories, tagFor } from "@/lib/category-tree";
+import { mediaKindOf } from "@/lib/lookup";
 import { KITCHEN_TAGS as KITCHEN_WORDS } from "@/lib/kitchen";
 import { kitchenDetails, localDate, STORAGE_ICON, STORAGE_LABEL, expiryLabel } from "@/lib/kitchen";
 import type { CategoryDTO } from "@/lib/types";
@@ -25,10 +26,11 @@ export function QuickAdd({
 }: {
   categories: CategoryDTO[];
   defaultCategory: CategoryDTO | null;
-  onAdd: (text: string, categoryId: string | null) => Promise<void>;
+  onAdd: (text: string, categoryId: string | null, extra?: { creator?: string }) => Promise<void>;
   onAddPhoto: (file: File, text: string, categoryId: string | null, status: (s: string) => void) => Promise<void>;
 }) {
   const [text, setText] = useState("");
+  const [creator, setCreator] = useState("");
   const [busy, setBusy] = useState(false);
   const [photoStatus, setPhotoStatus] = useState("");
 
@@ -65,6 +67,27 @@ export function QuickAdd({
         ? { name: "Kitchen (new)", color: "#64748b", kind: "kitchen" as const }
         : newTarget(preview.categoryTag, categories))
     : defaultCategory;
+  // A #tag being typed at the end: offer matching categories and sections.
+  const typingTag = text.match(/(?:^|\s)#([\p{L}\p{N}_\-/]*)$/u);
+  const contextId = defaultCategory?.id ?? null;
+  const tagChoices = typingTag ? suggestCategories(typingTag[1], categories, contextId) : [];
+  // Typing inside a category that has sections: offer them without a #.
+  const familyId = defaultCategory ? (defaultCategory.parentId ?? defaultCategory.id) : null;
+  const family = familyId ? [categories.find((c) => c.id === familyId)!, ...sectionsOf(categories, familyId)].filter(Boolean) : [];
+  const sectionChoices =
+    !typingTag && text.trim() && !preview?.categoryTag && family.length > 1 ? family.filter((c) => c.id !== defaultCategory?.id) : [];
+  const choices = tagChoices.length ? tagChoices : sectionChoices;
+  const choose = (c: CategoryDTO) => {
+    const tag = `#${tagFor(c, categories, contextId)} `;
+    setText((t) => (typingTag ? t.slice(0, t.length - typingTag[1].length - 1) + tag : `${t.trimEnd()} ${tag}`));
+    input.current?.focus();
+  };
+
+  // Books, movies, TV: a box for the author or director.
+  const targetCat = target && "id" in target ? (target as CategoryDTO) : null;
+  const mediaKind = mediaKindOf(targetCat);
+  const creatorLabel = mediaKind === "book" ? "Author" : mediaKind === "movie" ? "Director" : mediaKind === "show" ? "Created by" : null;
+
   // Kitchen: show where it goes and when it expires instead of a due date.
   const kitchen = useMemo(
     () => (preview && target?.kind === "kitchen" ? kitchenDetails(text, preview, { timezone: tz() }) : null),
@@ -77,8 +100,9 @@ export function QuickAdd({
     if (!t || busy) return;
     setBusy(true);
     try {
-      await onAdd(t, defaultCategory?.id ?? null);
+      await onAdd(t, defaultCategory?.id ?? null, creatorLabel && creator.trim() ? { creator: creator.trim() } : {});
       setText("");
+      setCreator("");
     } finally {
       setBusy(false);
       input.current?.focus();
@@ -120,12 +144,48 @@ export function QuickAdd({
           Add
         </button>
       </div>
+      {creatorLabel && (
+        <input
+          value={creator}
+          onChange={(e) => setCreator(e.target.value)}
+          placeholder={`${creatorLabel} (optional)`}
+          aria-label={`${creatorLabel} of the new item`}
+          enterKeyHint="done"
+          autoComplete="off"
+          className="mt-2 w-full rounded-xl border border-black/10 bg-white px-3 py-2 text-[16px] outline-none placeholder:text-neutral-400 focus:border-blue-500 dark:border-white/10 dark:bg-neutral-900"
+        />
+      )}
+      {choices.length > 0 && !photoStatus && (
+        <div className="mt-2 flex flex-wrap items-center gap-1.5 px-1" role="listbox" aria-label="Categories">
+          <span className="text-xs text-neutral-500">{typingTag ? "Categories:" : "Put in:"}</span>
+          {choices.map((c) => {
+            const parent = c.parentId ? categories.find((p) => p.id === c.parentId) : null;
+            return (
+              <button
+                key={c.id}
+                type="button"
+                role="option"
+                aria-selected={false}
+                // Keep the keyboard open: don't take focus from the text box.
+                onPointerDown={(e) => e.preventDefault()}
+                onClick={() => choose(c)}
+                className="inline-flex items-center gap-1 rounded-full border border-black/10 bg-white px-2.5 py-1 text-xs font-medium hover:bg-black/5 dark:border-white/15 dark:bg-neutral-900 dark:hover:bg-white/10"
+              >
+                <span className="h-2 w-2 rounded-full" style={{ background: c.color }} />
+                {parent && <span className="text-neutral-400">{parent.name} ›</span>}
+                {c.name}
+              </button>
+            );
+          })}
+        </div>
+      )}
       {photoStatus && (
         <p className="mt-2 px-1 text-xs text-neutral-500" role="status">{photoStatus}</p>
       )}
       {preview && !photoStatus && (
         <div className="mt-2 flex flex-wrap items-center gap-1.5 px-1 text-xs text-neutral-600 dark:text-neutral-400" aria-live="polite">
           <span className="font-medium text-neutral-800 dark:text-neutral-200">{kitchen?.title ?? preview.title}</span>
+          {creatorLabel && creator.trim() && <span>by {creator.trim()}</span>}
           {kitchen ? (
             <>
               <Chip>{STORAGE_ICON[kitchen.storage]} {STORAGE_LABEL[kitchen.storage]}</Chip>

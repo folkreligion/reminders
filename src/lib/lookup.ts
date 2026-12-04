@@ -379,15 +379,30 @@ export function refreshSearchLinks(head: MediaHead, title: string): MediaHead {
   return { ...head, links };
 }
 
-/** "The Strangers by Naomi Alderman" typed into a book list → title, and notes with the author. */
-export function bookFromTyped(text: string, notes = ""): { title: string; notes: string } | null {
-  const { title, creator } = splitByAuthor(text);
-  if (!creator) return null;
-  const { head, rest } = splitMediaNotes(notes);
-  const h = refreshSearchLinks({ ...(head ?? { kind: "book" as const, year: null, links: [] }), kind: "book", creator }, title);
-  return { title, notes: joinMediaNotes(h, rest) };
+/**
+ * A new book/movie/show: "The Strangers by Naomi Alderman" typed into a book
+ * list, or a title plus the author typed in its own box → title, and notes
+ * with the author and a search link.
+ */
+export function mediaFromTyped(text: string, kind: Kind = "book", creator?: string | null): { title: string; notes: string } | null {
+  // Only books split on "by": movie titles use it too ("Stand by Me").
+  const split = creator?.trim()
+    ? { title: text.trim(), creator: creator.trim() }
+    : kind === "book"
+      ? splitByAuthor(text)
+      : { title: text.trim(), creator: null };
+  if (!split.creator || !split.title) return null;
+  const h = refreshSearchLinks({ kind, creator: split.creator, year: null, links: [] }, split.title);
+  return { title: split.title, notes: joinMediaNotes(h, "") };
 }
+export const bookFromTyped = (text: string) => mediaFromTyped(text, "book");
 
-/** A list category meant for books (by its name). */
-export const isBookCategory = (c: { kind: string; name: string } | null | undefined) =>
-  !!c && c.kind === "list" && /\b(books?|read|reading|to read)\b/i.test(c.name);
+/** What a list category holds, going by its name: Books, Movies, TV. */
+export function mediaKindOf(c: { kind: string; name: string } | null | undefined): Kind | null {
+  if (!c || c.kind !== "list") return null;
+  if (/\b(books?|read|reading|to read|novels?)\b/i.test(c.name)) return "book";
+  if (/\b(movies?|films?|cinema)\b/i.test(c.name)) return "movie";
+  if (/\b(tv|shows?|series|television)\b/i.test(c.name)) return "show";
+  return null;
+}
+export const isBookCategory = (c: { kind: string; name: string } | null | undefined) => mediaKindOf(c) === "book";
