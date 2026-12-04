@@ -263,6 +263,27 @@ export function kindHint(full: string): Kind | null {
   return null;
 }
 
+/** "The Unhaunting by Micaiah Johnson" → title and author. */
+export function splitByAuthor(text: string): { title: string; creator: string | null } {
+  const m = text.trim().match(/^(.+?)\s+by\s+(\p{Lu}[\p{L}.'’-]*(?:\s+\p{Lu}[\p{L}.'’-]*){0,3})\s*$/u);
+  return m ? { title: m[1].trim(), creator: m[2].trim() } : { title: text.trim(), creator: null };
+}
+
+/**
+ * For something no catalog knows yet (a brand-new book, say): save it as a
+ * book or movie anyway, with a search link that always works.
+ */
+export function manualSuggestion(text: string, kind: Kind): Suggestion | null {
+  const { title, creator } = splitByAuthor(text);
+  if (!title) return null;
+  const q = encodeURIComponent([title, creator].filter(Boolean).join(" "));
+  const link =
+    kind === "book"
+      ? { label: "Goodreads", url: `https://www.goodreads.com/search?q=${q}` }
+      : { label: "IMDb", url: `https://www.imdb.com/find/?q=${encodeURIComponent(title)}` };
+  return { title, creator, year: null, kind, links: [link], url: link.url, score: 0 };
+}
+
 export const KIND_LABEL: Record<Kind, string> = { book: "Book", movie: "Movie", show: "TV show" };
 
 /** The lines a match adds to a reminder's notes. */

@@ -228,6 +228,13 @@ const REPEAT_OPTIONS: { label: string; value: string }[] = [
 function Editor({ r, categories, onPatch, onDelete, onOpen, onPhotosChange }: Props) {
   const [title, setTitle] = useState(r.title);
   const [notes, setNotes] = useState(r.notes);
+  // Changed from elsewhere (a book match filled them in): show the new text.
+  const [seen, setSeen] = useState({ title: r.title, notes: r.notes });
+  if (seen.title !== r.title || seen.notes !== r.notes) {
+    setSeen({ title: r.title, notes: r.notes });
+    if (seen.title !== r.title) setTitle(r.title);
+    if (seen.notes !== r.notes) setNotes(r.notes);
+  }
   const { date, time } = toInputs(r.dueAt);
   const repeatValue = r.recurrence ? `${r.recurrence.freq}:${r.recurrence.interval}` : "";
   const repeatOptions = REPEAT_OPTIONS.some((o) => o.value === repeatValue)

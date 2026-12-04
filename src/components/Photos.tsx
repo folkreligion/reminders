@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { describeSuggestion, linksInNotes, lookupScreenshot, matchNotes, type Suggestion } from "@/lib/lookup";
+import { describeSuggestion, linksInNotes, lookupScreenshot, manualSuggestion, matchNotes, splitByAuthor, type Suggestion } from "@/lib/lookup";
 import type { PhotoDTO, ReminderDTO } from "@/lib/types";
 import type { Patch } from "./api";
 import { CameraIcon, TrashIcon } from "./Icons";
@@ -83,7 +83,10 @@ export function PhotoPanel({
   async function find(text: string) {
     setAsked(true);
     setStatus("Looking it up…");
-    const found = await lookupScreenshot(text).catch(() => []);
+    // What the person typed is the best guess at the title: search it first.
+    const typed = r.title.trim();
+    const query = typed ? `${splitByAuthor(typed).title}\n${typed}\n${text}` : text;
+    const found = await lookupScreenshot(query).catch(() => []);
     recentMatches.set(r.id, found);
     setMatches(found);
   }
@@ -118,11 +121,6 @@ export function PhotoPanel({
         text = await readStoredPhoto(photos[0].id, (p) => setStatus(`Reading the text… ${Math.round(p * 100)}%`));
         const saved = await savePhotoText(photos[0].id, text);
         onPhotosChange(latest.current.map((p) => (p.id === saved.id ? saved : p)));
-      }
-      if (!text) {
-        setAsked(true);
-        setMatches([]);
-        return;
       }
       await find(text);
     } catch (e) {
@@ -198,9 +196,33 @@ export function PhotoPanel({
               ))}
             </>
           ) : (
-            <p className="px-1 text-xs text-neutral-500">
-              {matches?.length ? "No other matches found. Type the title above if this isn’t it." : "No book or movie found in the photo’s text. Type the title above."}
-            </p>
+            <>
+              <p className="px-1 text-xs text-neutral-500">
+                {matches?.length
+                  ? "No other matches found. Type the title above if this isn’t it."
+                  : r.title.trim()
+                    ? `Couldn’t find “${splitByAuthor(r.title).title}” online (very new books often aren’t listed yet). Save it anyway with a search link:`
+                    : "No book or movie found in the photo’s text. Type the title above."}
+              </p>
+              {!matches?.length && r.title.trim() && (
+                <div className="mt-1.5 flex flex-wrap gap-2 px-1">
+                  {(["book", "movie"] as const).map((k) => {
+                    const s = manualSuggestion(r.title, k);
+                    return (
+                      s && (
+                        <button
+                          key={k}
+                          onClick={() => pick(s)}
+                          className="rounded-lg bg-blue-50 px-2.5 py-1 text-sm font-medium text-blue-700 hover:bg-blue-100 dark:bg-blue-950 dark:text-blue-300"
+                        >
+                          {k === "book" ? "It’s a book · Goodreads" : "It’s a movie · IMDb"}
+                        </button>
+                      )
+                    );
+                  })}
+                </div>
+              )}
+            </>
           )}
           <button onClick={() => setMatches(null)} className="mt-1 px-1 text-xs text-neutral-400">Dismiss</button>
         </div>

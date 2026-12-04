@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { candidateLines, kindFromDescription, kindHint, linksInNotes, lookupScreenshot, matchNotes, similarity } from "./lookup";
+import { candidateLines, kindFromDescription, kindHint, linksInNotes, lookupScreenshot, manualSuggestion, matchNotes, similarity, splitByAuthor } from "./lookup";
 
 // Fake Open Library + Wikipedia so tests don't touch the network.
 function fakeFetch(ol: Record<string, unknown[]>, wiki: Record<string, unknown[]>): typeof fetch {
@@ -117,4 +117,13 @@ test("a book without a Goodreads id gets a Goodreads search link; no Wikipedia i
   const [top] = await lookupScreenshot("The Seven Husbands of Evelyn Hugo\nTaylor Jenkins Reid", f);
   assert.deepEqual(top.links.map((l) => l.label), ["Goodreads"]);
   assert.match(top.links[0].url, /^https:\/\/www\.goodreads\.com\/search\?q=The%20Seven%20Husbands/);
+});
+test("title with author splits; save-anyway links", () => {
+  assert.deepEqual(splitByAuthor("The Unhaunting by Micaiah Johnson"), { title: "The Unhaunting", creator: "Micaiah Johnson" });
+  assert.deepEqual(splitByAuthor("Stand by me"), { title: "Stand by me", creator: null });
+  assert.deepEqual(splitByAuthor("Project Hail Mary"), { title: "Project Hail Mary", creator: null });
+  const b = manualSuggestion("The Unhaunting by Micaiah Johnson", "book")!;
+  assert.equal(b.url, "https://www.goodreads.com/search?q=The%20Unhaunting%20Micaiah%20Johnson");
+  assert.equal(matchNotes(b), "Book · Micaiah Johnson\nGoodreads: https://www.goodreads.com/search?q=The%20Unhaunting%20Micaiah%20Johnson");
+  assert.equal(manualSuggestion("Sinners", "movie")!.links[0].label, "IMDb");
 });
