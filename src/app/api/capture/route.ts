@@ -98,7 +98,9 @@ export const POST = handler(async (req: Request) => {
       ok: true,
       message: r.timerStartedAt
         ? `${r.alarm ? "Alarm" : "Timer"} set: “${r.title}” in ${timerMinutes} min`
-        : `Added “${r.title}”${detail ? ` (${detail})` : ""} to ${where}${when ? ` for ${when}` : ""}`,
+        : r.expiresOn
+          ? `Added “${r.title}” to ${where} · expires ${new Date(`${r.expiresOn}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" })}`
+          : `Added “${r.title}”${detail ? ` (${detail})` : ""} to ${where}${when ? ` for ${when}` : ""}`,
       // For a Shortcut that also starts a real iPhone timer (rings when locked).
       timerMinutes,
       alarm: r.alarm,
