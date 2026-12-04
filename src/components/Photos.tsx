@@ -156,6 +156,11 @@ export function PhotoPanel({
           <LinkButtons notes={r.notes} />
         </div>
       )}
+      {photos.length === 0 && (
+        <div className="flex flex-wrap gap-2 [&>div]:flex-row [&>div]:flex-wrap">
+          <LinkButtons notes={r.notes} />
+        </div>
+      )}
 
       <div className="flex flex-wrap items-center gap-2">
         <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-black/5 px-2.5 py-1 text-sm font-medium hover:bg-black/10 dark:bg-white/10 dark:hover:bg-white/15">

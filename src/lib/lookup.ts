@@ -332,3 +332,62 @@ export function linksInNotes(notes: string): Link[] {
 export function describeSuggestion(s: Pick<Suggestion, "kind" | "creator" | "year">) {
   return [KIND_LABEL[s.kind], s.creator, s.year].filter(Boolean).join(" · ");
 }
+
+/** A book/movie/show's details at the top of its notes: "Book · Author · 2021" and link lines. */
+export type MediaHead = { kind: Kind; creator: string | null; year: number | null; links: Link[] };
+
+const HEAD_RE = /^(Book|Movie|TV show)( · .*)?$/;
+const LABEL_KIND: Record<string, Kind> = { Book: "book", Movie: "movie", "TV show": "show" };
+
+/** Separate the details a match wrote from what the person wrote. */
+export function splitMediaNotes(notes: string): { head: MediaHead | null; rest: string } {
+  const lines = notes.split("\n");
+  const m = (lines[0] ?? "").trim().match(HEAD_RE);
+  if (!m) return { head: null, rest: notes };
+  const parts = lines[0].trim().split(" · ").slice(1);
+  const year = parts.length && /^\d{4}$/.test(parts.at(-1)!) ? Number(parts.pop()) : null;
+  const head: MediaHead = { kind: LABEL_KIND[m[1]], creator: parts.join(" · ") || null, year, links: [] };
+  let i = 1;
+  for (; i < lines.length; i++) {
+    const l = lines[i].trim().match(/^(?:([\w ]+): )?(https?:\/\/\S+)$/);
+    if (!l) break;
+    head.links.push({ label: l[1] ?? linkLabel(l[2]), url: l[2] });
+  }
+  return { head, rest: lines.slice(i).join("\n").trim() };
+}
+
+export function joinMediaNotes(head: MediaHead | null, rest: string) {
+  if (!head) return rest;
+  const top = matchNotes(head);
+  return rest.trim() ? `${top}\n\n${rest.trim()}` : top;
+}
+
+/**
+ * After the title or author changes: search links follow the new name (exact
+ * pages stay as they are), and a book always has a Goodreads link.
+ */
+export function refreshSearchLinks(head: MediaHead, title: string): MediaHead {
+  let links = head.links.map((l) => {
+    if (l.label === "Goodreads" && l.url.includes("/search?")) return { ...l, url: goodreadsSearch(title, head.creator) };
+    if (l.label === "IMDb" && l.url.includes("/find/")) return { ...l, url: imdbSearch(title, head.year) };
+    return l;
+  });
+  if (head.kind === "book" && !links.some((l) => l.label === "Goodreads"))
+    links = [{ label: "Goodreads", url: goodreadsSearch(title, head.creator) }, ...links];
+  if (head.kind !== "book" && !links.some((l) => l.label === "IMDb"))
+    links = [{ label: "IMDb", url: imdbSearch(title, head.year) }, ...links];
+  return { ...head, links };
+}
+
+/** "The Strangers by Naomi Alderman" typed into a book list → title, and notes with the author. */
+export function bookFromTyped(text: string, notes = ""): { title: string; notes: string } | null {
+  const { title, creator } = splitByAuthor(text);
+  if (!creator) return null;
+  const { head, rest } = splitMediaNotes(notes);
+  const h = refreshSearchLinks({ ...(head ?? { kind: "book" as const, year: null, links: [] }), kind: "book", creator }, title);
+  return { title, notes: joinMediaNotes(h, rest) };
+}
+
+/** A list category meant for books (by its name). */
+export const isBookCategory = (c: { kind: string; name: string } | null | undefined) =>
+  !!c && c.kind === "list" && /\b(books?|read|reading|to read)\b/i.test(c.name);

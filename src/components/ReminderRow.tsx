@@ -12,6 +12,7 @@ import { ExpiryBadge, KitchenFields } from "./Kitchen";
 import { STORAGE_ICON, STORAGE_LABEL } from "@/lib/kitchen";
 import { catLabel, treeOrder } from "@/lib/category-tree";
 import { hasActiveTimer, SnoozeMenu, snoozeOptions, TIMER_PRESETS, TimerBadge } from "./snooze";
+import { isBookCategory, joinMediaNotes, refreshSearchLinks, splitByAuthor, splitMediaNotes } from "@/lib/lookup";
 
 type Props = {
   r: ReminderDTO;
@@ -215,6 +216,8 @@ function soonLabel(r: ReminderDTO): string | null {
   return min > 0 && min <= 60 ? `in ${min} min` : null;
 }
 
+const CREATOR_LABEL = { book: "Author", movie: "Director", show: "Created by" } as const;
+
 const REPEAT_OPTIONS: { label: string; value: string }[] = [
   { label: "Doesn't repeat", value: "" },
   { label: "Every day", value: "daily:1" },
@@ -226,15 +229,50 @@ const REPEAT_OPTIONS: { label: string; value: string }[] = [
 ];
 
 function Editor({ r, categories, onPatch, onDelete, onOpen, onPhotosChange }: Props) {
+  const category = categories.find((c) => c.id === r.categoryId);
+  // Books, movies and shows: the details line and links at the top of the
+  // notes get their own boxes (Author / Director); the notes box keeps the rest.
+  const media = splitMediaNotes(r.notes);
+  const mediaKind = media.head?.kind ?? (isBookCategory(category) ? "book" : null);
   const [title, setTitle] = useState(r.title);
-  const [notes, setNotes] = useState(r.notes);
+  const [notes, setNotes] = useState(mediaKind ? media.rest : r.notes);
+  const [creator, setCreator] = useState(media.head?.creator ?? "");
   // Changed from elsewhere (a book match filled them in): show the new text.
   const [seen, setSeen] = useState({ title: r.title, notes: r.notes });
   if (seen.title !== r.title || seen.notes !== r.notes) {
     setSeen({ title: r.title, notes: r.notes });
     if (seen.title !== r.title) setTitle(r.title);
-    if (seen.notes !== r.notes) setNotes(r.notes);
+    if (seen.notes !== r.notes) {
+      setNotes(mediaKind ? media.rest : r.notes);
+      setCreator(media.head?.creator ?? "");
+    }
   }
+  const headFor = (who: string, forTitle: string) =>
+    refreshSearchLinks(
+      { ...(media.head ?? { kind: mediaKind ?? "book", year: null, links: [] }), creator: who.trim() || null },
+      forTitle,
+    );
+  const saveTitle = () => {
+    const t = title.trim();
+    if (!t || t === r.title) return;
+    if (!mediaKind) return onPatch({ title: t });
+    // "The Strangers by Naomi Alderman" typed into a book's title: split it.
+    const split = mediaKind === "book" && !creator.trim() ? splitByAuthor(t) : null;
+    if (split?.creator) {
+      setTitle(split.title);
+      setCreator(split.creator);
+      return onPatch({ title: split.title, notes: joinMediaNotes(headFor(split.creator, split.title), notes) });
+    }
+    onPatch({ title: t, notes: media.head ? joinMediaNotes(headFor(creator, t), notes) : r.notes });
+  };
+  const saveCreator = () => {
+    if (creator.trim() === (media.head?.creator ?? "")) return;
+    onPatch({ notes: joinMediaNotes(headFor(creator, r.title), notes) });
+  };
+  const saveNotes = () => {
+    const full = mediaKind ? joinMediaNotes(media.head, notes) : notes;
+    if (full !== r.notes) onPatch({ notes: full });
+  };
   const { date, time } = toInputs(r.dueAt);
   const repeatValue = r.recurrence ? `${r.recurrence.freq}:${r.recurrence.interval}` : "";
   const repeatOptions = REPEAT_OPTIONS.some((o) => o.value === repeatValue)
@@ -247,26 +285,40 @@ function Editor({ r, categories, onPatch, onDelete, onOpen, onPhotosChange }: Pr
   const field = "rounded-lg border border-black/10 bg-transparent px-2 py-1.5 text-sm dark:border-white/15";
   // Lists (books, movies) and the Kitchen keep the date, timer and repeat
   // controls behind a toggle.
-  const kind = categories.find((c) => c.id === r.categoryId)?.kind ?? "normal";
+  const kind = category?.kind ?? "normal";
   const [more, setMore] = useState(kind === "list" && !!r.dueAt);
   const showSchedule = kind === "normal" || more;
 
   return (
     <div className="space-y-3 border-t border-black/5 px-3 pb-3 pt-3 dark:border-white/10">
+      {mediaKind && <span className="-mb-1.5 block px-1 text-xs font-medium text-neutral-500">Title</span>}
       <input
         value={title}
         onChange={(e) => setTitle(e.target.value)}
-        onBlur={() => title.trim() && title !== r.title && onPatch({ title })}
+        onBlur={saveTitle}
         onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
         className={`${field} w-full text-[15px]`}
         aria-label="Title"
+        placeholder={mediaKind ? "Title" : undefined}
       />
+      {mediaKind && <span className="-mb-1.5 block px-1 text-xs font-medium text-neutral-500">{CREATOR_LABEL[mediaKind]}</span>}
+      {mediaKind && (
+        <input
+          value={creator}
+          onChange={(e) => setCreator(e.target.value)}
+          onBlur={saveCreator}
+          onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+          className={`${field} w-full`}
+          aria-label={CREATOR_LABEL[mediaKind]}
+          placeholder={CREATOR_LABEL[mediaKind]}
+        />
+      )}
       <textarea
         value={notes}
         onChange={(e) => setNotes(e.target.value)}
-        onBlur={() => notes !== r.notes && onPatch({ notes })}
+        onBlur={saveNotes}
         placeholder="Notes"
-        rows={r.notes.includes("\n") ? 3 : 2}
+        rows={notes.includes("\n") ? 3 : 2}
         className={`${field} w-full resize-y`}
       />
 

@@ -3,6 +3,7 @@ import { and, asc, eq, gte, isNull, or, sql } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import type { Category, CategoryKind, Reminder, User } from "@/db/schema";
 import { matchTag, pathParent } from "./category-tree";
+import { bookFromTyped, isBookCategory } from "./lookup";
 import { KITCHEN_TAGS, kitchenDetails, kitchenReminderAt, type Storage } from "./kitchen";
 import { parseReminder } from "./parse";
 import { nextOccurrence, type Recurrence } from "./recurrence";
@@ -128,7 +129,13 @@ export async function createFromText(
   const categoryId = category?.id ?? null;
   // Kitchen: the date is when it expires; you're reminded a bit before.
   const kitchen = category?.kind === "kitchen" ? kitchenDetails(text, parsed, { timezone: user.timezone }) : null;
-  const title = ((kitchen && ownTitle ? kitchen.title : ownTitle) || opts.title?.trim() || parsed.title).slice(0, 500);
+  let title = ((kitchen && ownTitle ? kitchen.title : ownTitle) || opts.title?.trim() || parsed.title).slice(0, 500);
+  let notes = opts.notes ?? "";
+  // "The Strangers by Naomi Alderman" in a book list: title and author apart.
+  if (ownTitle && !notes && isBookCategory(category)) {
+    const book = bookFromTyped(title);
+    if (book) ({ title, notes } = book);
+  }
   const db = await getDb();
   const [r] = await db
     .insert(reminders)
@@ -136,7 +143,7 @@ export async function createFromText(
       userId: user.id,
       categoryId,
       title,
-      notes: (opts.notes ?? "").slice(0, 5000),
+      notes: notes.slice(0, 5000),
       dueAt: kitchen ? kitchenReminderAt(kitchen.expiresOn, kitchen.storage, user.timezone) : parsed.dueAt,
       allDay: kitchen ? false : parsed.allDay,
       recurrence: kitchen ? null : parsed.recurrence,

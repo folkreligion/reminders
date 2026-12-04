@@ -149,3 +149,24 @@ test("movies and shows get their IMDb page via Wikidata, or an IMDb search", asy
   assert.equal(show.kind, "show");
   assert.equal(show.links[0].url, "https://www.imdb.com/find/?q=Severance");
 });
+
+test("book details split out of notes and back", async () => {
+  const { bookFromTyped, joinMediaNotes, refreshSearchLinks, splitMediaNotes } = await import("./lookup");
+  const notes = "Book · Will Maclean\nGoodreads: https://www.goodreads.com/search?q=x\nWikipedia: https://en.wikipedia.org/wiki/X\n\nfrom Sam";
+  const { head, rest } = splitMediaNotes(notes);
+  assert.equal(head?.creator, "Will Maclean");
+  assert.equal(head?.links.length, 2);
+  assert.equal(rest, "from Sam");
+  assert.equal(joinMediaNotes(head, rest), notes);
+  assert.deepEqual(splitMediaNotes("TV show · David Twohy · 2026").head, { kind: "show", creator: "David Twohy", year: 2026, links: [] });
+  assert.equal(splitMediaNotes("just notes").head, null);
+  // Adding an author to "Book" + a Goodreads search updates the search.
+  const bare = splitMediaNotes("Book\nGoodreads: https://www.goodreads.com/search?q=The%20Strangers%20Naomi%20Alderman").head!;
+  const fixed = refreshSearchLinks({ ...bare, creator: "Naomi Alderman" }, "The Strangers");
+  assert.equal(joinMediaNotes(fixed, ""), "Book · Naomi Alderman\nGoodreads: https://www.goodreads.com/search?q=The%20Strangers%20Naomi%20Alderman");
+  assert.deepEqual(bookFromTyped("The Strangers by Naomi Alderman"), {
+    title: "The Strangers",
+    notes: "Book · Naomi Alderman\nGoodreads: https://www.goodreads.com/search?q=The%20Strangers%20Naomi%20Alderman",
+  });
+  assert.equal(bookFromTyped("Dune"), null);
+});
