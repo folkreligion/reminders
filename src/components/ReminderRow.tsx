@@ -10,6 +10,7 @@ import { BellIcon, FolderIcon, MailIcon, RepeatIcon, SnoozeIcon, TimerIcon, Tras
 import { PhotoPanel, PhotoThumb } from "./Photos";
 import { ExpiryBadge, KitchenFields } from "./Kitchen";
 import { STORAGE_ICON, STORAGE_LABEL } from "@/lib/kitchen";
+import { catLabel, treeOrder } from "@/lib/category-tree";
 import { hasActiveTimer, SnoozeMenu, snoozeOptions, TIMER_PRESETS, TimerBadge } from "./snooze";
 
 type Props = {
@@ -101,7 +102,7 @@ export function ReminderRow(props: Props) {
           </button>
           <button className="min-w-0 flex-1 text-left" onClick={() => onOpen(!open)}>
             <div className={`text-[15px] leading-snug ${done ? "text-neutral-400 line-through" : ""}`}>{r.title}</div>
-            <Meta r={r} cat={showCategory ? cat : null} overdue={overdue} />
+            <Meta r={r} cat={showCategory ? cat : null} catName={cat ? catLabel(cat, categories) : ""} overdue={overdue} />
           </button>
           {!!r.photos?.length && !open && (
             <button onClick={() => onOpen(true)} aria-label="Show photos">
@@ -165,7 +166,7 @@ export function ReminderRow(props: Props) {
   );
 }
 
-function Meta({ r, cat, overdue }: { r: ReminderDTO; cat: CategoryDTO | null; overdue: boolean }) {
+function Meta({ r, cat, catName, overdue }: { r: ReminderDTO; cat: CategoryDTO | null; catName: string; overdue: boolean }) {
   if (!r.dueAt && !r.expiresOn && !cat && !r.nag && !r.alarm && r.source !== "email" && !r.notes) return null;
   return (
     <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-neutral-500">
@@ -199,7 +200,7 @@ function Meta({ r, cat, overdue }: { r: ReminderDTO; cat: CategoryDTO | null; ov
       {cat && (
         <span className="inline-flex items-center gap-1">
           <span className="h-1.5 w-1.5 rounded-full" style={{ background: cat.color }} />
-          {cat.name}
+          {catName}
         </span>
       )}
       {r.notes && <span className="max-w-[16rem] truncate text-neutral-400">{r.notes.split("\n")[0]}</span>}
@@ -385,8 +386,8 @@ function Editor({ r, categories, onPatch, onDelete, onOpen, onPhotosChange }: Pr
           aria-label="Category"
         >
           <option value="">Inbox</option>
-          {categories.map((c) => (
-            <option key={c.id} value={c.id}>{c.name}</option>
+          {treeOrder(categories).map(({ c, depth }) => (
+            <option key={c.id} value={c.id}>{depth ? `\u00a0\u00a0\u00a0${c.name}` : c.name}</option>
           ))}
         </select>
       </div>

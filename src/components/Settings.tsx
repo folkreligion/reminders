@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { PALETTE_CLIENT } from "./palette";
 import type { CategoryDTO } from "@/lib/types";
+import { treeOrder } from "@/lib/category-tree";
 import { api } from "./api";
 import { ChevronLeft, TrashIcon } from "./Icons";
 
@@ -69,7 +70,8 @@ export default function Settings() {
         <Categories cats={cats} setCats={setCats} />
         <p className="mt-3 text-xs text-neutral-500">
           <b>List</b> hides dates, timers and repeats behind a toggle (good for books and movies). <b>Kitchen</b> tracks
-          expiration dates by fridge, freezer and pantry.
+          expiration dates by fridge, freezer and pantry. <b>+ Section</b> splits a category up (House Work › Basement);
+          file into one with <code>#basement</code> or <code>#house/basement</code>.
         </p>
       </Section>
 
@@ -346,64 +348,115 @@ function AlarmDefault({ initial }: { initial: boolean }) {
 
 function Categories({ cats, setCats }: { cats: CategoryDTO[]; setCats: (c: CategoryDTO[]) => void }) {
   const [name, setName] = useState("");
+  const [err, setErr] = useState("");
   const update = async (c: CategoryDTO, patch: Partial<CategoryDTO>) => {
+    const before = cats;
+    setErr("");
     setCats(cats.map((x) => (x.id === c.id ? { ...x, ...patch } : x)));
-    await api.updateCategory(c.id, patch);
+    try {
+      await api.updateCategory(c.id, patch);
+    } catch (e) {
+      setCats(before);
+      setErr((e as Error).message);
+    }
   };
-  const move = async (i: number, dir: -1 | 1) => {
+  // Move among its siblings (top-level categories, or sections of the same parent).
+  const move = async (c: CategoryDTO, dir: -1 | 1) => {
+    const siblings = cats.filter((x) => (x.parentId ?? null) === (c.parentId ?? null)).sort((a, b) => a.position - b.position);
+    const i = siblings.findIndex((x) => x.id === c.id);
     const j = i + dir;
-    if (j < 0 || j >= cats.length) return;
-    const next = [...cats];
-    [next[i], next[j]] = [next[j], next[i]];
-    const withPos = next.map((c, k) => ({ ...c, position: k }));
-    setCats(withPos);
-    await Promise.all(withPos.map((c) => api.updateCategory(c.id, { position: c.position })));
+    if (j < 0 || j >= siblings.length) return;
+    [siblings[i], siblings[j]] = [siblings[j], siblings[i]];
+    const pos = new Map(siblings.map((x, k) => [x.id, k]));
+    setCats(cats.map((x) => (pos.has(x.id) ? { ...x, position: pos.get(x.id)! } : x)));
+    await Promise.all(siblings.map((x, k) => api.updateCategory(x.id, { position: k })));
   };
+  const addSection = async (parent: CategoryDTO) => {
+    const n = prompt(`New section of ${parent.name} (e.g. Basement)`);
+    if (!n?.trim()) return;
+    try {
+      const c = await api.addCategory(n.trim(), parent.id);
+      setCats([...cats, c]);
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  };
+  const top = cats.filter((c) => !c.parentId);
   return (
     <div className="space-y-2">
-      {cats.map((c, i) => (
-        <div key={c.id} className="flex items-center gap-2">
-          <select
-            aria-label="Color"
-            value={c.color}
-            onChange={(e) => update(c, { color: e.target.value })}
-            className="h-6 w-6 cursor-pointer appearance-none rounded-full border-0 text-transparent"
-            style={{ background: c.color }}
-          >
-            {PALETTE_CLIENT.map((p) => (
-              <option key={p} value={p} style={{ background: p }}>{p}</option>
-            ))}
-          </select>
-          <input
-            defaultValue={c.name}
-            onBlur={(e) => e.target.value.trim() && e.target.value !== c.name && update(c, { name: e.target.value.trim() })}
-            className="min-w-0 flex-1 rounded-lg border border-transparent bg-transparent px-2 py-1 text-sm hover:border-black/10 focus:border-blue-500 focus:outline-none dark:hover:border-white/15"
-          />
-          <select
-            aria-label={`Type of ${c.name}`}
-            value={c.kind}
-            onChange={(e) => update(c, { kind: e.target.value as CategoryDTO["kind"] })}
-            className="rounded-lg border border-black/10 bg-transparent px-1.5 py-1 text-xs text-neutral-600 dark:border-white/15 dark:text-neutral-300"
-          >
-            <option value="normal">Reminders</option>
-            <option value="list">List (dates hidden)</option>
-            <option value="kitchen">Kitchen</option>
-          </select>
-          <button aria-label="Move up" onClick={() => move(i, -1)} className="px-1 text-neutral-400 hover:text-neutral-700">↑</button>
-          <button aria-label="Move down" onClick={() => move(i, 1)} className="px-1 text-neutral-400 hover:text-neutral-700">↓</button>
-          <button
-            aria-label={`Delete ${c.name}`}
-            onClick={async () => {
-              if (!confirm(`Delete “${c.name}”? Its reminders move to the Inbox.`)) return;
-              setCats(cats.filter((x) => x.id !== c.id));
-              await api.removeCategory(c.id);
-            }}
-            className="p-1 text-neutral-400 hover:text-red-600"
-          >
-            <TrashIcon width={15} height={15} />
-          </button>
-        </div>
-      ))}
+      {treeOrder(cats).map(({ c, depth }) => {
+        const hasSections = cats.some((x) => x.parentId === c.id);
+        return (
+          <div key={c.id} className={`flex flex-wrap items-center gap-x-2 gap-y-1 ${depth ? "border-l-2 border-black/10 pl-4 dark:border-white/15" : ""}`}>
+            <select
+              aria-label="Color"
+              value={c.color}
+              onChange={(e) => update(c, { color: e.target.value })}
+              className="h-6 w-6 cursor-pointer appearance-none rounded-full border-0 text-transparent"
+              style={{ background: c.color }}
+            >
+              {PALETTE_CLIENT.map((p) => (
+                <option key={p} value={p} style={{ background: p }}>{p}</option>
+              ))}
+            </select>
+            <input
+              defaultValue={c.name}
+              onBlur={(e) => e.target.value.trim() && e.target.value !== c.name && update(c, { name: e.target.value.trim() })}
+              aria-label="Name"
+              className="min-w-0 flex-1 rounded-lg border border-transparent bg-transparent px-2 py-1 text-sm hover:border-black/10 focus:border-blue-500 focus:outline-none dark:hover:border-white/15"
+            />
+            <button aria-label="Move up" onClick={() => move(c, -1)} className="px-1 text-neutral-400 hover:text-neutral-700">↑</button>
+            <button aria-label="Move down" onClick={() => move(c, 1)} className="px-1 text-neutral-400 hover:text-neutral-700">↓</button>
+            <button
+              aria-label={`Delete ${c.name}`}
+              onClick={async () => {
+                const msg = hasSections
+                  ? `Delete “${c.name}”? Its reminders move to the Inbox, and its sections become their own categories.`
+                  : `Delete “${c.name}”? Its reminders move to the Inbox.`;
+                if (!confirm(msg)) return;
+                setCats(cats.filter((x) => x.id !== c.id).map((x) => (x.parentId === c.id ? { ...x, parentId: null } : x)));
+                await api.removeCategory(c.id);
+              }}
+              className="p-1 text-neutral-400 hover:text-red-600"
+            >
+              <TrashIcon width={15} height={15} />
+            </button>
+            <div className="flex w-full flex-wrap items-center gap-2 pl-8">
+              <select
+                aria-label={`Type of ${c.name}`}
+                value={c.kind}
+                onChange={(e) => update(c, { kind: e.target.value as CategoryDTO["kind"] })}
+                className="rounded-lg border border-black/10 bg-transparent px-1.5 py-1 text-xs text-neutral-600 dark:border-white/15 dark:text-neutral-300"
+              >
+                <option value="normal">Reminders</option>
+                <option value="list">List (dates hidden)</option>
+                <option value="kitchen">Kitchen</option>
+              </select>
+              {!hasSections && (
+                <select
+                  aria-label={`Where ${c.name} goes`}
+                  value={c.parentId ?? ""}
+                  onChange={(e) => update(c, { parentId: e.target.value || null })}
+                  className="rounded-lg border border-black/10 bg-transparent px-1.5 py-1 text-xs text-neutral-600 dark:border-white/15 dark:text-neutral-300"
+                >
+                  <option value="">Top level</option>
+                  {top
+                    .filter((p) => p.id !== c.id)
+                    .map((p) => (
+                      <option key={p.id} value={p.id}>Section of {p.name}</option>
+                    ))}
+                </select>
+              )}
+              {!depth && (
+                <button onClick={() => addSection(c)} className="rounded-lg px-1.5 py-1 text-xs font-medium text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950">
+                  + Section
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })}
+      {err && <p className="text-sm text-red-600">{err}</p>}
       <form
         className="flex gap-2 pt-2"
         onSubmit={async (e) => {

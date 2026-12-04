@@ -38,4 +38,6 @@ export type CategoryDTO = {
   position: number;
   /** normal: dated reminders · list: dates hidden (books, movies) · kitchen: expiration dates */
   kind: "normal" | "list" | "kitchen";
+  /** Set for a section of another category. */
+  parentId: string | null;
 };

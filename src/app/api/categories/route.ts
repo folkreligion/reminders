@@ -1,5 +1,6 @@
+import { z } from "zod";
 import { handler, HttpError, requireUser } from "@/lib/auth";
-import { categoryDTO, createCategory, listCategories } from "@/lib/reminders";
+import { CategoryError, categoryDTO, createCategory, listCategories } from "@/lib/reminders";
 
 export const dynamic = "force-dynamic";
 
@@ -8,9 +9,17 @@ export const GET = handler(async () => {
   return Response.json((await listCategories(u.id)).map(categoryDTO));
 });
 
+const Body = z.object({ name: z.string().trim().min(1).max(60), parentId: z.string().uuid().nullable().optional() });
+
+/** A new category, or a section of one with parentId. */
 export const POST = handler(async (req: Request) => {
   const u = await requireUser();
-  const { name } = (await req.json().catch(() => ({}))) as { name?: string };
-  if (!name?.trim()) throw new HttpError(400, "Give the category a name");
-  return Response.json(categoryDTO(await createCategory(u.id, name)), { status: 201 });
+  const body = Body.safeParse(await req.json().catch(() => null));
+  if (!body.success) throw new HttpError(400, "Give the category a name");
+  try {
+    return Response.json(categoryDTO(await createCategory(u.id, body.data.name, undefined, body.data.parentId)), { status: 201 });
+  } catch (e) {
+    if (e instanceof CategoryError) throw new HttpError(400, e.message);
+    throw e;
+  }
 });

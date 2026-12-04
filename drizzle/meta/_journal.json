@@ -36,6 +36,13 @@
       "when": 1796350740012,
       "tag": "0004_kitchen",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796352222916,
+      "tag": "0005_sections",
+      "breakpoints": true
     }
   ]
 }

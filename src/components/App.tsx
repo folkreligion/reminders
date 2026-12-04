@@ -11,6 +11,7 @@ import { CalendarView } from "./CalendarView";
 import { dayLabel, endOfToday } from "./format";
 import { CalendarIcon, GearIcon, InboxIcon, LogIcon, MenuIcon, PlusIcon, StarIcon, UpcomingIcon } from "./Icons";
 import { STORAGE_ICON, STORAGE_LABEL, STORAGES } from "@/lib/kitchen";
+import { catLabel, sectionsOf, treeOrder } from "@/lib/category-tree";
 import { todayLocal } from "./Kitchen";
 import { readText, recentMatches, shrinkImage, uploadPhoto } from "./photo-tools";
 import { QuickAdd } from "./QuickAdd";
@@ -127,6 +128,19 @@ export default function App() {
 
   const catById = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
   const currentCategory = view.kind === "category" ? catById.get(view.id) ?? null : null;
+  const parentCategory = currentCategory?.parentId ? catById.get(currentCategory.parentId) ?? null : null;
+  const sections = currentCategory ? sectionsOf(categories, currentCategory.id) : [];
+  // A category's page also shows what's in its sections.
+  const familyIds = new Set([currentCategory?.id, ...sections.map((s) => s.id)].filter(Boolean) as string[]);
+
+  async function addSection(parent: CategoryDTO, name: string) {
+    try {
+      const c = await api.addCategory(name, parent.id);
+      setCategories((cs) => [...cs, c]);
+    } catch (e) {
+      setToast({ msg: (e as Error).message });
+    }
+  }
 
   const usage = useMemo(() => {
     const u: Record<string, number> = {};
@@ -146,7 +160,7 @@ export default function App() {
     return cat ?? null;
   }
   const isHere = (r: ReminderDTO) =>
-    (view.kind === "inbox" && !r.categoryId) || (view.kind === "category" && view.id === r.categoryId);
+    (view.kind === "inbox" && !r.categoryId) || (view.kind === "category" && !!r.categoryId && familyIds.has(r.categoryId));
 
   /** Go to the reminder's list and open its details. */
   function reveal(r: ReminderDTO) {
@@ -159,7 +173,7 @@ export default function App() {
       const r = await api.add(text, categoryId);
       setReminders((rs) => [...rs, r]);
       const cat = await categoryOf(r);
-      if (!isHere(r)) setToast({ msg: `Added to ${cat?.name ?? "Inbox"}` });
+      if (!isHere(r)) setToast({ msg: `Added to ${cat ? catLabel(cat, categories) : "Inbox"}` });
     } catch (e) {
       setToast({ msg: (e as Error).message });
       throw e;
@@ -192,7 +206,7 @@ export default function App() {
       const full = { ...r, photos: [photo] };
       setReminders((rs) => [...rs, full]);
       const cat = await categoryOf(r);
-      const where = isHere(r) ? "" : ` to ${cat?.name ?? "Inbox"}`;
+      const where = isHere(r) ? "" : ` to ${cat ? catLabel(cat, categories) : "Inbox"}`;
       setToast(
         m
           ? { msg: `Added “${r.title}”${where} · ${describeSuggestion(m)}`, action: { label: "Not it?", run: () => reveal(full) } }
@@ -227,7 +241,8 @@ export default function App() {
       if (openId === id) setOpenId(null);
     }
     if (p.categoryId !== undefined && p.categoryId !== before.categoryId) {
-      const name = p.categoryId ? catById.get(p.categoryId)?.name : "Inbox";
+      const target = p.categoryId ? catById.get(p.categoryId) : null;
+      const name = target ? catLabel(target, categories) : "Inbox";
       setToast({ msg: `Moved to ${name}`, action: { label: "Undo", run: () => patch(id, { categoryId: before.categoryId }) } });
     }
     try {
@@ -384,14 +399,40 @@ export default function App() {
     case "category":
       title = currentCategory?.name ?? "Category";
       body = currentCategory?.kind === "kitchen" ? (
-        <KitchenView row={rowProps} items={open.filter((r) => r.categoryId === view.id)} />
+        <KitchenView row={rowProps} items={open.filter((r) => r.categoryId && familyIds.has(r.categoryId))} />
+      ) : currentCategory && sections.length ? (
+        <>
+          <List row={rowProps} items={open.filter((r) => r.categoryId === view.id).sort(byDue)} showCategory={false} />
+          {sections.map((s) => {
+            const items = open.filter((r) => r.categoryId === s.id).sort(byDue);
+            return (
+              <div key={s.id}>
+                <SectionHead>
+                  <button onClick={() => setView({ kind: "category", id: s.id })} className="hover:underline">
+                    {s.name}
+                  </button>
+                </SectionHead>
+                <List
+                  row={rowProps}
+                  items={items}
+                  showCategory={false}
+                  empty={`Nothing in ${s.name}. Add one with #${s.name.toLowerCase().replace(/\s+/g, "")}.`}
+                />
+              </div>
+            );
+          })}
+          <AddSection parent={currentCategory} onAdd={addSection} />
+        </>
       ) : currentCategory ? (
+        <>
         <List
           row={rowProps}
           items={open.filter((r) => r.categoryId === view.id).sort(byDue)}
           showCategory={false}
           empty={`Nothing in ${currentCategory.name}. Add one below, or send a reminder with #${currentCategory.name.toLowerCase().replace(/\s+/g, "")}.`}
         />
+        {!currentCategory.parentId && <AddSection parent={currentCategory} onAdd={addSection} />}
+        </>
       ) : loaded ? (
         <p className="py-10 text-center text-sm text-neutral-400">This category no longer exists.</p>
       ) : null;
@@ -407,17 +448,27 @@ export default function App() {
       <NavItem active={view.kind === "calendar"} onClick={() => setView({ kind: "calendar" })} icon={<CalendarIcon className="text-violet-500" />}>Calendar</NavItem>
 
       <div className="mb-1 mt-5 px-2 text-[11px] font-semibold uppercase tracking-wide text-neutral-400">Categories</div>
-      {categories.map((c) => (
-        <NavItem
-          key={c.id}
-          active={view.kind === "category" && view.id === c.id}
-          onClick={() => setView({ kind: "category", id: c.id })}
-          icon={<span className="mx-[3px] h-3 w-3 rounded-full" style={{ background: c.color }} />}
-          count={open.filter((r) => r.categoryId === c.id).length}
-        >
-          {c.name}
-        </NavItem>
-      ))}
+      {treeOrder(categories).map(({ c, depth }) => {
+        const ids = new Set([c.id, ...(depth === 0 ? sectionsOf(categories, c.id).map((s) => s.id) : [])]);
+        return (
+          <div key={c.id} className={depth ? "pl-5" : ""}>
+            <NavItem
+              active={view.kind === "category" && view.id === c.id}
+              onClick={() => setView({ kind: "category", id: c.id })}
+              icon={
+                depth ? (
+                  <span className="mx-[4px] h-2 w-2 rounded-full opacity-70" style={{ background: c.color }} />
+                ) : (
+                  <span className="mx-[3px] h-3 w-3 rounded-full" style={{ background: c.color }} />
+                )
+              }
+              count={open.filter((r) => r.categoryId && ids.has(r.categoryId)).length}
+            >
+              {c.name}
+            </NavItem>
+          </div>
+        );
+      })}
       <button
         onClick={async () => {
           const name = prompt("New category name");
@@ -464,7 +515,15 @@ export default function App() {
             <MenuIcon />
           </button>
           <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight md:text-3xl">
-            {currentCategory && <span className="h-3.5 w-3.5 rounded-full" style={{ background: currentCategory.color }} />}
+            {currentCategory && <span className="h-3.5 w-3.5 shrink-0 rounded-full" style={{ background: currentCategory.color }} />}
+            {parentCategory && (
+              <button
+                onClick={() => setView({ kind: "category", id: parentCategory.id })}
+                className="font-semibold text-neutral-400 hover:text-neutral-600"
+              >
+                {parentCategory.name} ›
+              </button>
+            )}
             {title}
           </h1>
         </header>
@@ -556,6 +615,41 @@ function List({
       </ul>
     );
   return empty ? <p className="px-2 py-10 text-center text-sm text-neutral-400">{empty}</p> : null;
+}
+
+/** "+ Add a section" at the bottom of a category's page. */
+function AddSection({ parent, onAdd }: { parent: CategoryDTO; onAdd: (parent: CategoryDTO, name: string) => Promise<void> }) {
+  const [adding, setAdding] = useState(false);
+  const [name, setName] = useState("");
+  if (!adding)
+    return (
+      <button onClick={() => setAdding(true)} className="mt-4 px-2 text-sm font-medium text-neutral-400 hover:text-neutral-600">
+        + Add a section
+      </button>
+    );
+  return (
+    <form
+      className="mt-4 flex items-center gap-2 px-2"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (!name.trim()) return;
+        await onAdd(parent, name.trim());
+        setName("");
+        setAdding(false);
+      }}
+    >
+      <input
+        autoFocus
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        onBlur={() => !name.trim() && setAdding(false)}
+        placeholder={`Section of ${parent.name}, e.g. Basement`}
+        aria-label="New section name"
+        className="min-w-0 flex-1 rounded-lg border border-black/10 bg-transparent px-2 py-1.5 text-[16px] dark:border-white/15 md:text-sm"
+      />
+      <button className="rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-medium text-white">Add</button>
+    </form>
+  );
 }
 
 /** Kitchen: grouped by fridge / freezer / pantry, soonest to expire first. */

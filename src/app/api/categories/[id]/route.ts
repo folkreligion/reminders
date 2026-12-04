@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, schema } from "@/db";
 import { handler, HttpError, requireUser } from "@/lib/auth";
-import { categoryDTO } from "@/lib/reminders";
+import { assertSectionParent, CategoryError, categoryDTO } from "@/lib/reminders";
 
 type Ctx = { params: Promise<{ id: string }> };
 const { categories } = schema;
@@ -13,6 +13,8 @@ const Patch = z
     color: z.string().regex(/^#[0-9a-f]{6}$/i),
     position: z.number().int().min(0),
     kind: z.enum(["normal", "list", "kitchen"]),
+    // Make it a section of another category, or top-level again with null.
+    parentId: z.string().uuid().nullable(),
   })
   .partial();
 
@@ -21,6 +23,14 @@ export const PATCH = handler(async (req: Request, { params }: Ctx) => {
   const { id } = await params;
   const parsed = Patch.safeParse(await req.json().catch(() => null));
   if (!parsed.success) throw new HttpError(400, "Invalid input");
+  if (parsed.data.parentId) {
+    try {
+      await assertSectionParent(u.id, parsed.data.parentId, id);
+    } catch (e) {
+      if (e instanceof CategoryError) throw new HttpError(400, e.message);
+      throw e;
+    }
+  }
   const db = await getDb();
   const [c] = await db
     .update(categories)

@@ -2,6 +2,7 @@ import "server-only";
 import { and, asc, eq, gte, isNull, or, sql } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import type { Category, CategoryKind, Reminder, User } from "@/db/schema";
+import { matchTag, pathParent } from "./category-tree";
 import { KITCHEN_TAGS, kitchenDetails, kitchenReminderAt, type Storage } from "./kitchen";
 import { parseReminder } from "./parse";
 import { nextOccurrence, type Recurrence } from "./recurrence";
@@ -35,7 +36,7 @@ export function toDTO(r: Reminder, photos?: PhotoDTO[]): ReminderDTO {
 }
 
 export function categoryDTO(c: Category): CategoryDTO {
-  return { id: c.id, name: c.name, color: c.color, position: c.position, kind: c.kind };
+  return { id: c.id, name: c.name, color: c.color, position: c.position, kind: c.kind, parentId: c.parentId };
 }
 
 export async function listCategories(userId: string) {
@@ -54,17 +55,34 @@ export function kindForName(name: string): CategoryKind {
   return "normal";
 }
 
-export async function createCategory(userId: string, name: string, kind: CategoryKind = kindForName(name)) {
+export class CategoryError extends Error {}
+
+/** Checks that `parentId` can hold sections: yours, and not itself a section. */
+export async function assertSectionParent(userId: string, parentId: string, childId?: string) {
+  const all = await listCategories(userId);
+  const parent = all.find((c) => c.id === parentId);
+  if (!parent) throw new CategoryError("Unknown category");
+  if (parent.parentId) throw new CategoryError("Sections can't have sections of their own");
+  if (childId && parentId === childId) throw new CategoryError("A category can't be a section of itself");
+  if (childId && all.some((c) => c.parentId === childId)) throw new CategoryError("This category has sections, so it can't become one");
+  return { parent, all };
+}
+
+/** A new category, or with `parentId`, a section of one (it takes the parent's color and type). */
+export async function createCategory(userId: string, name: string, kind?: CategoryKind, parentId?: string | null) {
   const db = await getDb();
   const existing = await listCategories(userId);
+  const parent = parentId ? (await assertSectionParent(userId, parentId)).parent : null;
+  const siblings = existing.filter((c) => (c.parentId ?? null) === (parent?.id ?? null));
   const [c] = await db
     .insert(categories)
     .values({
       userId,
       name: name.trim().slice(0, 60),
-      color: PALETTE[existing.length % PALETTE.length],
-      position: existing.length,
-      kind,
+      color: parent?.color ?? PALETTE[existing.length % PALETTE.length],
+      position: siblings.length ? Math.max(...siblings.map((s) => s.position)) + 1 : 0,
+      kind: kind ?? (parent ? parent.kind : kindForName(name)),
+      parentId: parent?.id ?? null,
     })
     .returning();
   return c;
@@ -75,18 +93,22 @@ export async function createCategory(userId: string, name: string, kind: Categor
  * tag (#groc → Groceries), ignoring case, spaces and dashes. Unknown tags
  * create a new category.
  */
-export async function resolveCategoryTag(userId: string, tag: string) {
-  const norm = (s: string) => s.toLowerCase().replace(/[\s_-]+/g, "");
-  const t = norm(tag);
+export async function resolveCategoryTag(userId: string, tag: string, contextId?: string | null) {
   const all = await listCategories(userId);
-  const exact = all.find((c) => norm(c.name) === t);
-  if (exact) return exact;
-  // #leftovers, #fridge, #pantry… go to the Kitchen.
-  if (KITCHEN_TAGS.includes(t)) return all.find((c) => c.kind === "kitchen") ?? createCategory(userId, "Kitchen", "kitchen");
-  const hit = all.find((c) => norm(c.name).startsWith(t));
+  const hit = matchTag(tag, all, contextId);
   if (hit) return hit;
-  const pretty = tag.replace(/[_-]+/g, " ").replace(/^./, (ch) => ch.toUpperCase());
-  return createCategory(userId, pretty);
+  const pretty = (s: string) => s.replace(/[_-]+/g, " ").replace(/^./, (ch) => ch.toUpperCase());
+  const [first, section] = tag.split("/");
+  if (section !== undefined) {
+    // #house/attic: a new section of House Work (or a new category if "house" isn't one).
+    const parent = pathParent(tag, all);
+    if (parent) return createCategory(userId, pretty(section), undefined, parent.id);
+    const p = await createCategory(userId, pretty(first));
+    return createCategory(userId, pretty(section), undefined, p.id);
+  }
+  // #leftovers, #fridge, #pantry… go to the Kitchen (made if missing).
+  if (KITCHEN_TAGS.includes(first.toLowerCase())) return createCategory(userId, "Kitchen", "kitchen");
+  return createCategory(userId, pretty(first));
 }
 
 export async function createFromText(
@@ -100,7 +122,8 @@ export async function createFromText(
   const ownTitle = /[\p{L}\p{N}]/u.test(text.replace(/(^|\s)[#!][\p{L}\p{N}_-]+/gu, " ")) ? parsed.title : "";
   if (!ownTitle && !opts.title?.trim() && !parsed.title) throw new Error("Nothing to add");
   let category: Category | null = null;
-  if (parsed.categoryTag) category = await resolveCategoryTag(user.id, parsed.categoryTag);
+  // From inside a category, #tags look at its sections first.
+  if (parsed.categoryTag) category = await resolveCategoryTag(user.id, parsed.categoryTag, opts.categoryId);
   else if (opts.categoryId) category = await assertCategory(user.id, opts.categoryId);
   const categoryId = category?.id ?? null;
   // Kitchen: the date is when it expires; you're reminded a bit before.

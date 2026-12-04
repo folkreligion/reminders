@@ -61,7 +61,7 @@ const RULES: Rule[] = [
 ];
 
 const PREFIX = /^\s*(?:please\s+)?(?:remind\s+me\s+(?:to\s+|that\s+|about\s+)?|reminder:?\s+|todo:?\s+|to\s+do:?\s+)/i;
-const TAG = /(^|\s)#([\p{L}\p{N}_-]+)/u;
+const TAG = /(^|\s)#([\p{L}\p{N}_-]+(?:\/[\p{L}\p{N}_-]+)?)/u;
 const NAG = /(^|\s)(?:!nag|!!|nag\s+me)(?=\s|$)/i;
 const DANGLING = /(?:^|\s)(?:on|at|by|for|in|from|due|this|next|starting)\s*$/i;
 const LEADING = /^\s*(?:on|at|by|due)\s+/i;

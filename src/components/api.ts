@@ -43,8 +43,9 @@ export const api = {
       body: JSON.stringify(patch),
     }),
   remove: (id: string) => req(`/api/reminders/${id}`, { method: "DELETE" }),
-  addCategory: (name: string) => req<CategoryDTO>("/api/categories", { method: "POST", body: JSON.stringify({ name }) }),
-  updateCategory: (id: string, patch: Partial<Pick<CategoryDTO, "name" | "color" | "position" | "kind">>) =>
+  addCategory: (name: string, parentId: string | null = null) =>
+    req<CategoryDTO>("/api/categories", { method: "POST", body: JSON.stringify({ name, parentId }) }),
+  updateCategory: (id: string, patch: Partial<Pick<CategoryDTO, "name" | "color" | "position" | "kind" | "parentId">>) =>
     req<CategoryDTO>(`/api/categories/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
   removeCategory: (id: string) => req(`/api/categories/${id}`, { method: "DELETE" }),
 };

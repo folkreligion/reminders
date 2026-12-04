@@ -1,4 +1,5 @@
 import {
+  type AnyPgColumn,
   boolean,
   customType,
   date,
@@ -41,6 +42,9 @@ export const categories = pgTable(
     // "normal": reminders with dates. "list": dates hidden (books, movies).
     // "kitchen": food with expiration dates, grouped by fridge/freezer/pantry.
     kind: text("kind").$type<CategoryKind>().notNull().default("normal"),
+    // A section of another category (one level deep), e.g. House Work › Basement.
+    // Deleting the parent makes its sections top-level categories.
+    parentId: uuid("parent_id").references((): AnyPgColumn => categories.id, { onDelete: "set null" }),
     createdAt: ts("created_at").notNull().defaultNow(),
   },
   (t) => [index("categories_user_idx").on(t.userId)],

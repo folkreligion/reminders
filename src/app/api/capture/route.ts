@@ -3,7 +3,8 @@ import { userByToken } from "@/lib/capture";
 import { extractCaptureForm, extractCaptureText } from "@/lib/capture-text";
 import { candidateLines, describeSuggestion, lookupScreenshot, matchNotes } from "@/lib/lookup";
 import { addPhoto, imageFromForm, MAX_UPLOAD_BYTES, PhotoError } from "@/lib/photos";
-import { categoryDTO, createFromText, deleteReminder, listCategories, toDTO } from "@/lib/reminders";
+import { catLabel } from "@/lib/category-tree";
+import { createFromText, deleteReminder, listCategories, toDTO } from "@/lib/reminders";
 import type { PhotoDTO } from "@/lib/types";
 
 /**
@@ -80,8 +81,9 @@ export const POST = handler(async (req: Request) => {
       throw e;
     }
   }
-  const cat = r.categoryId ? (await listCategories(user.id)).find((c) => c.id === r.categoryId) : null;
-  const where = cat ? categoryDTO(cat).name : "Inbox";
+  const cats = r.categoryId ? await listCategories(user.id) : [];
+  const cat = cats.find((c) => c.id === r.categoryId);
+  const where = cat ? catLabel(cat, cats) : "Inbox";
   const timerMinutes =
     r.timerStartedAt && r.dueAt ? Math.max(1, Math.round((r.dueAt.getTime() - r.timerStartedAt.getTime()) / 60_000)) : null;
   const when = r.dueAt

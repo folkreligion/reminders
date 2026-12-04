@@ -130,3 +130,9 @@ test("alarms", () => {
   assert.equal(w.timer, false);
   assert.equal(local(w.dueAt), "12/3/26, 6:00 AM");
 });
+
+test("a #parent/section tag", () => {
+  const r = parseReminder("clean the dryer vent #house/basement", { timezone: "America/Chicago", now: new Date("2026-12-02T16:00:00Z") });
+  assert.equal(r.categoryTag, "house/basement");
+  assert.equal(r.title, "Clean the dryer vent");
+});

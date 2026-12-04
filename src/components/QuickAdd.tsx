@@ -3,22 +3,18 @@ import { useMemo, useRef, useState } from "react";
 import { parseReminder } from "@/lib/parse";
 import { describeDuration } from "@/lib/duration";
 import { describeRecurrence } from "@/lib/recurrence";
-import { KITCHEN_TAGS, kitchenDetails, localDate, STORAGE_ICON, STORAGE_LABEL, expiryLabel } from "@/lib/kitchen";
+import { catLabel, matchTag, pathParent } from "@/lib/category-tree";
+import { KITCHEN_TAGS as KITCHEN_WORDS } from "@/lib/kitchen";
+import { kitchenDetails, localDate, STORAGE_ICON, STORAGE_LABEL, expiryLabel } from "@/lib/kitchen";
 import type { CategoryDTO } from "@/lib/types";
 import { dueLabel } from "./format";
 import { BellIcon, CalendarIcon, CameraIcon, InboxIcon, RepeatIcon } from "./Icons";
 
 const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-export function matchCategory(tag: string, cats: CategoryDTO[]) {
-  const norm = (s: string) => s.toLowerCase().replace(/[\s_-]+/g, "");
-  const t = norm(tag);
-  return (
-    cats.find((c) => norm(c.name) === t) ??
-    (KITCHEN_TAGS.includes(t) ? cats.find((c) => c.kind === "kitchen") : undefined) ??
-    cats.find((c) => norm(c.name).startsWith(t)) ??
-    null
-  );
+/** The category a #tag will file into (same rules as the server). */
+export function matchCategory(tag: string, cats: CategoryDTO[], contextId?: string | null) {
+  return matchTag(tag, cats, contextId);
 }
 
 export function QuickAdd({
@@ -64,7 +60,10 @@ export function QuickAdd({
   }, [text]);
 
   const target: { name: string; color: string; kind?: CategoryDTO["kind"] } | null = preview?.categoryTag
-    ? matchCategory(preview.categoryTag, categories) ?? { name: `${preview.categoryTag} (new)`, color: "#64748b" }
+    ? matchCategory(preview.categoryTag, categories, defaultCategory?.id) ??
+      (KITCHEN_WORDS.includes(preview.categoryTag.toLowerCase())
+        ? { name: "Kitchen (new)", color: "#64748b", kind: "kitchen" as const }
+        : newTarget(preview.categoryTag, categories))
     : defaultCategory;
   // Kitchen: show where it goes and when it expires instead of a due date.
   const kitchen = useMemo(
@@ -144,7 +143,7 @@ export function QuickAdd({
           {target ? (
             <Chip>
               <span className="h-2 w-2 rounded-full" style={{ background: target.color }} />
-              {target.name}
+              {"id" in target ? catLabel(target as CategoryDTO, categories) : target.name}
             </Chip>
           ) : (
             <Chip><InboxIcon width={12} height={12} />Inbox</Chip>
@@ -163,3 +162,9 @@ function Chip({ children, className = "" }: { children: React.ReactNode; classNa
   );
 }
 
+function newTarget(tag: string, cats: CategoryDTO[]) {
+  const parent = pathParent(tag, cats);
+  const [a, b] = tag.split("/").map((w) => w.charAt(0).toUpperCase() + w.slice(1));
+  if (parent && b) return { name: `${parent.name} › ${b} (new)`, color: parent.color };
+  return { name: `${b ? `${a} › ${b}` : a} (new)`, color: "#64748b" };
+}
