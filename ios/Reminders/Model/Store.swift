@@ -68,7 +68,7 @@ final class Store {
             (reminders, categories, me) = try await (r, c, m)
             if me?.timezone != TimeZone.current.identifier {
                 // Keep the server's time zone in step with the phone's.
-                try? await API.send("/api/me", method: "PATCH", body: ["timezone": TimeZone.current.identifier])
+                _ = try? await API.send("/api/me", method: "PATCH", body: ["timezone": TimeZone.current.identifier])
             }
             reschedule()
         } catch { show(error) }

@@ -149,16 +149,16 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate, @unchecke
         let alarm = info["alarm"] as? Bool ?? false
         switch response.actionIdentifier {
         case "done":
-            try? await API.send("/api/reminders/\(id)", method: "PATCH", body: ["completed": true])
+            _ = try? await API.send("/api/reminders/\(id)", method: "PATCH", body: ["completed": true])
         case "snooze":
             if let alertAt = info["alertAt"] as? Double {
                 // Snoozing an early alert leaves the reminder's own time alone.
                 let until = Date().addingTimeInterval(600)
-                try? await API.send("/api/reminders/\(id)", method: "PATCH",
+                _ = try? await API.send("/api/reminders/\(id)", method: "PATCH",
                                     body: ["dismissAlert": Int(alertAt), "alertSnoozeUntil": API.iso(until)])
             } else {
                 let until = Date().addingTimeInterval(alarm ? 600 : 3600)
-                try? await API.send("/api/reminders/\(id)", method: "PATCH", body: ["snoozeUntil": API.iso(until)])
+                _ = try? await API.send("/api/reminders/\(id)", method: "PATCH", body: ["snoozeUntil": API.iso(until)])
             }
         default:
             await MainActor.run { Router.shared.openReminderId = id }

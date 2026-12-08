@@ -19,7 +19,7 @@ final class Alarms {
     private let manager = AlarmManager.shared
     /// Only the soonest few are set on the phone; the rest follow as these pass.
     private let limit = 30
-    static let snoozeMinutes = 10
+    nonisolated static let snoozeMinutes = 10
 
     var authorized: Bool { manager.authorizationState == .authorized }
     var undecided: Bool { manager.authorizationState == .notDetermined }

@@ -30,7 +30,7 @@ struct RemindersApp: App {
         }
     }
 
-    static func scheduleRefresh() {
+    nonisolated static func scheduleRefresh() {
         let req = BGAppRefreshTaskRequest(identifier: "refresh")
         req.earliestBeginDate = Date().addingTimeInterval(30 * 60)
         try? BGTaskScheduler.shared.submit(req)
