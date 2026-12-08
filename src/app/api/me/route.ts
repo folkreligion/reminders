@@ -19,7 +19,16 @@ export const GET = handler(async (req: Request) => {
     vapidPublicKey: process.env.VAPID_PUBLIC_KEY ?? null,
     timerAlarm: u.timerAlarm,
     allDayTime: u.allDayTime,
+    signupsOpen: process.env.ALLOW_SIGNUPS !== "false",
   });
+});
+
+/** Delete the account and everything in it (reminders, photos, categories, devices). */
+export const DELETE = handler(async () => {
+  const u = await requireUser();
+  const db = await getDb();
+  await db.delete(schema.users).where(eq(schema.users.id, u.id));
+  return Response.json({ ok: true });
 });
 
 export const PATCH = handler(async (req: Request) => {

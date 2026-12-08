@@ -31,7 +31,10 @@ export const POST = handler(async (req: Request) => {
     .returning();
   for (const name of ["Personal", "Work", "Errands", "Kitchen"]) await createCategory(user.id, name);
 
-  (await cookies()).set(SESSION_COOKIE, await signSession(user.id), sessionCookieOptions);
+  const token = await signSession(user.id);
+  // The iPhone app keeps the token itself (sent back as a Bearer header); browsers get a cookie.
+  if (req.headers.get("x-client") === "ios") return Response.json({ ok: true, token });
+  (await cookies()).set(SESSION_COOKIE, token, sessionCookieOptions);
   return Response.json({ ok: true });
 });
 

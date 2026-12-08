@@ -95,6 +95,20 @@ export default function Settings() {
             Sign out
           </button>
         </div>
+        <div className="mt-4 border-t border-black/5 pt-4 text-sm dark:border-white/10">
+          <button
+            className="font-medium text-red-600"
+            onClick={async () => {
+              if (!confirm("Delete your account and all your reminders, photos and categories? This can't be undone.")) return;
+              if (prompt('Type "delete" to confirm') !== "delete") return;
+              const res = await fetch("/api/me", { method: "DELETE" });
+              if (res.ok) window.location.href = "/signup";
+              else alert("Couldn’t delete the account. Try again.");
+            }}
+          >
+            Delete account…
+          </button>
+        </div>
       </Section>
     </main>
   );

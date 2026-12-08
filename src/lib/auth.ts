@@ -1,12 +1,20 @@
 import "server-only";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { SESSION_COOKIE, verifySession } from "./session";
 
+/**
+ * The signed-in user: the browser's session cookie, or for the iPhone app the
+ * same signed session sent as "Authorization: Bearer <token>".
+ */
 export async function currentUserId(): Promise<string | null> {
   const jar = await cookies();
-  return verifySession(jar.get(SESSION_COOKIE)?.value);
+  const fromCookie = await verifySession(jar.get(SESSION_COOKIE)?.value);
+  if (fromCookie) return fromCookie;
+  const auth = (await headers()).get("authorization");
+  const bearer = auth?.match(/^Bearer\s+(.+)$/i)?.[1];
+  return bearer ? verifySession(bearer) : null;
 }
 
 export async function currentUser() {

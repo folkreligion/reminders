@@ -12,6 +12,9 @@ export const POST = handler(async (req: Request) => {
   const [user] = await db.select().from(schema.users).where(eq(schema.users.email, email));
   const ok = user && (await bcrypt.compare(String(body.password ?? ""), user.passwordHash));
   if (!ok) throw new HttpError(401, "Wrong email or password");
-  (await cookies()).set(SESSION_COOKIE, await signSession(user.id), sessionCookieOptions);
+  const token = await signSession(user.id);
+  // The iPhone app keeps the token itself (sent back as a Bearer header); browsers get a cookie.
+  if (req.headers.get("x-client") === "ios") return Response.json({ ok: true, token });
+  (await cookies()).set(SESSION_COOKIE, token, sessionCookieOptions);
   return Response.json({ ok: true });
 });
