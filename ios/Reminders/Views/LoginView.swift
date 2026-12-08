@@ -46,7 +46,7 @@ struct LoginView: View {
                     .disabled(busy || email.isEmpty || password.isEmpty)
                 }
             }
-            .navigationTitle("Reminders")
+            .navigationTitle("Anchor")
         }
     }
 

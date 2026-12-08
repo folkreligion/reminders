@@ -51,7 +51,7 @@ struct PlacePicker: View {
         busy = true
         defer { busy = false }
         guard await Places.shared.requestPermission() else {
-            problem = "Location is off for this app. Turn it on in iPhone Settings → Reminders → Location (While Using)."
+            problem = "Location is off for this app. Turn it on in iPhone Settings → Anchor → Location (While Using)."
             return
         }
         if let p = await find() {
