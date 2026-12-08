@@ -17,7 +17,7 @@ export default function Privacy() {
         <li>If you turn on notifications in a browser, the address your browser gives us for sending them.</li>
       </ul>
 
-      <h2 className="mt-6 mb-2 text-lg font-semibold">What we don't do</h2>
+      <h2 className="mt-6 mb-2 text-lg font-semibold">What we don&apos;t do</h2>
       <ul className="list-disc space-y-1 pl-5">
         <li>No ads, no tracking across apps or websites, no analytics profiles.</li>
         <li>We never sell or share your information with anyone for marketing.</li>
