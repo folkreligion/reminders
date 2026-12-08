@@ -81,6 +81,9 @@ struct ReminderEditor: View {
                     Toggle(isOn: r.alarm) {
                         Label("Alarm", systemImage: "alarm")
                     }
+                    .onChange(of: r.wrappedValue.alarm) { _, on in
+                        if on { Task { await Alarms.shared.requestPermission() } }
+                    }
                     Toggle(isOn: r.nag) {
                         Label("Keep reminding until done", systemImage: "bell.badge")
                     }
@@ -90,7 +93,7 @@ struct ReminderEditor: View {
                         }
                     }
                 } footer: {
-                    Text("An alarm rings at the time, even in Focus modes, until you stop or snooze it.")
+                    Text(Alarms.shared.denied ? "Alarms are turned off for this app in iPhone Settings, so this is a regular notification." : "An alarm rings at the time, even on silent, until you tap Done or Snooze.")
                 }
 
                 Section("Early alerts") {

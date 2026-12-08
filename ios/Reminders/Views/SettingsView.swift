@@ -9,6 +9,7 @@ struct SettingsView: View {
     @State private var confirmSignOut = false
     @State private var confirmDelete = false
     @State private var deleteText = ""
+    @State private var alarmsOn = Alarms.shared.authorized
 
     var body: some View {
         Form {
@@ -31,6 +32,28 @@ struct SettingsView: View {
                     }
                 }
             } header: { Text("Notifications") }
+
+            Section {
+                if alarmsOn {
+                    Label("Alarms are on", systemImage: "alarm.fill").foregroundStyle(.green)
+                } else if Alarms.shared.denied {
+                    Label("Alarms are off", systemImage: "alarm").foregroundStyle(.red)
+                    Button("Turn on in Settings") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                    }
+                } else {
+                    Button("Allow alarms") {
+                        Task {
+                            alarmsOn = await Alarms.shared.requestPermission()
+                            store.reschedule()
+                        }
+                    }
+                }
+            } header: {
+                Text("Alarms")
+            } footer: {
+                Text("Reminders marked Alarm ring like the Clock app, even on silent, until you tap Done or Snooze (\(Alarms.snoozeMinutes) min).")
+            }
 
             Section {
                 DatePicker("Remind me at", selection: $allDay, displayedComponents: .hourAndMinute)

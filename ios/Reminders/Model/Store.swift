@@ -39,6 +39,7 @@ final class Store {
         categories = []
         me = nil
         Notifications.shared.clearAll()
+        Alarms.shared.cancelAll()
     }
 
     func deleteAccount() async throws {
@@ -74,7 +75,13 @@ final class Store {
     }
 
     func reschedule() {
-        Notifications.shared.schedule(reminders.filter { !$0.isDone }, allDayTime: me?.allDayTime ?? "09:00")
+        let open = reminders.filter { !$0.isDone }
+        Task {
+            // Ask for alarm permission the first time a reminder needs one.
+            if open.contains(where: \.alarm) && Alarms.shared.undecided { await Alarms.shared.requestPermission() }
+            Notifications.shared.schedule(open, allDayTime: me?.allDayTime ?? "09:00", alarmsOnPhone: Alarms.shared.authorized)
+            await Alarms.shared.sync(open)
+        }
     }
 
     // MARK: Changes

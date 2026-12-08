@@ -44,5 +44,6 @@ targets:
         # Picks up changes made on the web so notifications stay current.
         UIBackgroundModes: [fetch]
         BGTaskSchedulerPermittedIdentifiers: [refresh]
+        NSAlarmKitUsageDescription: Reminders you mark as alarms ring like the Clock app, even on silent.
         # Only standard HTTPS: no export-compliance paperwork on each upload.
         ITSAppUsesNonExemptEncryption: false

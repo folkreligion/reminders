@@ -50,11 +50,13 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate, @unchecke
         var content: UNMutableNotificationContent
     }
 
-    func schedule(_ reminders: [Reminder], allDayTime: String) {
+    func schedule(_ reminders: [Reminder], allDayTime: String, alarmsOnPhone: Bool = false) {
         let now = Date()
         var plans: [Planned] = []
         for r in reminders where !r.isDone {
             guard let due = r.dueAt else { continue }
+            // Real alarms ring for these instead (see Alarms).
+            if r.alarm && alarmsOnPhone { continue }
             plans += plan(r, due: due, now: now)
         }
         plans.sort { $0.at < $1.at }
