@@ -1,0 +1,48 @@
+# The iPhone app's Xcode project, described in text. A Mac (or the GitHub
+# Actions build) turns this into Reminders.xcodeproj with `xcodegen`.
+name: Reminders
+options:
+  bundleIdPrefix: com.folkreligion
+  deploymentTarget:
+    iOS: "26.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    # Filled in by the signed build (your Apple Developer Team ID).
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Automatic
+targets:
+  Reminders:
+    type: application
+    platform: iOS
+    scheme: {}
+    sources:
+      - path: Reminders
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.folkreligion.reminders
+        PRODUCT_NAME: Reminders
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        CODE_SIGN_ENTITLEMENTS: Reminders/Reminders.entitlements
+        ENABLE_PREVIEWS: YES
+    info:
+      path: Reminders/Info.plist
+      properties:
+        CFBundleDisplayName: Reminders
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        # Picks up changes made on the web so notifications stay current.
+        UIBackgroundModes: [fetch]
+        BGTaskSchedulerPermittedIdentifiers: [refresh]
+        # Only standard HTTPS: no export-compliance paperwork on each upload.
+        ITSAppUsesNonExemptEncryption: false

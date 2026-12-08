@@ -1,0 +1,82 @@
+import SwiftUI
+import UserNotifications
+
+struct SettingsView: View {
+    @Environment(Store.self) private var store
+    @Environment(\.openURL) private var openURL
+    @State private var permission: UNAuthorizationStatus = .notDetermined
+    @State private var allDay = Date()
+    @State private var confirmSignOut = false
+    @State private var confirmDelete = false
+    @State private var deleteText = ""
+
+    var body: some View {
+        Form {
+            Section {
+                switch permission {
+                case .authorized, .provisional, .ephemeral:
+                    Label("Notifications are on", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                case .denied:
+                    Label("Notifications are off", systemImage: "bell.slash").foregroundStyle(.red)
+                    Button("Turn on in Settings") {
+                        if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
+                    }
+                default:
+                    Button("Allow notifications") {
+                        Task {
+                            await Notifications.shared.requestPermission()
+                            permission = await Notifications.shared.permissionStatus()
+                            store.reschedule()
+                        }
+                    }
+                }
+            } header: { Text("Notifications") }
+
+            Section {
+                DatePicker("Remind me at", selection: $allDay, displayedComponents: .hourAndMinute)
+                    .onChange(of: allDay) { _, d in
+                        let c = Calendar.current.dateComponents([.hour, .minute], from: d)
+                        let hhmm = String(format: "%02d:%02d", c.hour ?? 9, c.minute ?? 0)
+                        if hhmm != store.me?.allDayTime { Task { await store.setAllDayTime(hhmm) } }
+                    }
+            } header: {
+                Text("All-day reminders")
+            } footer: {
+                Text("Reminders without a time go off at this time on their day. Early alerts like “1 day before” use it too.")
+            }
+
+            Section("Account") {
+                if let email = store.me?.email { LabeledContent("Signed in as", value: email) }
+                Button("Sign out") { confirmSignOut = true }
+                Button("Delete account…", role: .destructive) { confirmDelete = true }
+            }
+
+            Section {
+                Link("Open on the web", destination: API.baseURL)
+                Link("Privacy policy", destination: API.baseURL.appending(path: "privacy"))
+            }
+        }
+        .navigationTitle("Settings")
+        .task {
+            permission = await Notifications.shared.permissionStatus()
+            if let (h, m) = Alerts.parseHHMM(store.me?.allDayTime ?? "09:00") {
+                allDay = Calendar.current.date(bySettingHour: h, minute: m, second: 0, of: Date()) ?? Date()
+            }
+        }
+        .confirmationDialog("Sign out?", isPresented: $confirmSignOut, titleVisibility: .visible) {
+            Button("Sign out", role: .destructive) { store.signOut() }
+        }
+        .alert("Delete your account?", isPresented: $confirmDelete) {
+            TextField("Type delete", text: $deleteText)
+                .textInputAutocapitalization(.never)
+            Button("Delete forever", role: .destructive) {
+                guard deleteText.lowercased() == "delete" else { deleteText = ""; return }
+                deleteText = ""
+                Task { try? await store.deleteAccount() }
+            }
+            Button("Cancel", role: .cancel) { deleteText = "" }
+        } message: {
+            Text("All your reminders, categories and photos are erased. This can't be undone. Type “delete” to confirm.")
+        }
+    }
+}

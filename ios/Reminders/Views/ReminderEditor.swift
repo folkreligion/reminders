@@ -1,0 +1,184 @@
+import SwiftUI
+
+/// Edits one reminder. Changes are saved when you leave the screen.
+struct ReminderEditor: View {
+    let id: String
+    @Environment(Store.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft: Reminder?
+    @State private var original: Reminder?
+    @State private var confirmDelete = false
+
+    var body: some View {
+        Group {
+            if let binding = Binding($draft) {
+                form(binding)
+            } else {
+                ContentUnavailableView("Reminder not found", systemImage: "questionmark")
+            }
+        }
+        .navigationTitle("Details")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            if draft == nil, let r = store.reminders.first(where: { $0.id == id }) {
+                draft = r
+                original = r
+            }
+        }
+        .onDisappear { save() }
+    }
+
+    private var allDayTime: String { store.me?.allDayTime ?? "09:00" }
+
+    private func form(_ r: Binding<Reminder>) -> some View {
+        Form {
+            Section {
+                TextField("Title", text: r.title, axis: .vertical)
+                    .font(.headline)
+                TextField("Notes", text: r.notes, axis: .vertical)
+                    .lineLimit(3...10)
+            }
+
+            Section("When") {
+                Toggle("Date", isOn: Binding(
+                    get: { r.wrappedValue.dueAt != nil },
+                    set: { on in
+                        r.wrappedValue.dueAt = on ? nextHour() : nil
+                        if !on { r.wrappedValue.recurrence = nil; r.wrappedValue.alerts = [] }
+                    }
+                ))
+                if r.wrappedValue.dueAt != nil {
+                    Toggle("All day", isOn: Binding(
+                        get: { r.wrappedValue.allDay },
+                        set: { on in
+                            r.wrappedValue.allDay = on
+                            if on, let d = r.wrappedValue.dueAt { r.wrappedValue.dueAt = atAllDayTime(d) }
+                            // Minute alerts don't fit all-day reminders and vice versa.
+                            r.wrappedValue.alerts = r.wrappedValue.alerts.filter { on ? $0 % 1440 == 0 : true }
+                        }
+                    ))
+                    DatePicker("Date", selection: Binding(
+                        get: { r.wrappedValue.dueAt ?? Date() },
+                        set: { r.wrappedValue.dueAt = r.wrappedValue.allDay ? atAllDayTime($0) : $0 }
+                    ), displayedComponents: r.wrappedValue.allDay ? [.date] : [.date, .hourAndMinute])
+                    if r.wrappedValue.allDay {
+                        Text("Goes off at \(Alerts.clockLabel(allDayTime)). Change this in Settings.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                    Picker("Repeat", selection: r.recurrence) {
+                        ForEach(Recurrence.choices, id: \.self) { c in
+                            Text(c?.label ?? "Never").tag(c)
+                        }
+                        if let c = r.wrappedValue.recurrence, !Recurrence.choices.contains(c) {
+                            Text(c.label).tag(Optional(c))
+                        }
+                    }
+                }
+            }
+
+            if r.wrappedValue.dueAt != nil {
+                Section {
+                    Toggle(isOn: r.alarm) {
+                        Label("Alarm", systemImage: "alarm")
+                    }
+                    Toggle(isOn: r.nag) {
+                        Label("Keep reminding until done", systemImage: "bell.badge")
+                    }
+                    if r.wrappedValue.nag {
+                        Picker("Every", selection: r.nagMinutes) {
+                            ForEach([5, 10, 15, 30, 60], id: \.self) { Text("\($0) min").tag($0) }
+                        }
+                    }
+                } footer: {
+                    Text("An alarm rings at the time, even in Focus modes, until you stop or snooze it.")
+                }
+
+                Section("Early alerts") {
+                    ForEach(r.wrappedValue.alerts.sorted(by: >), id: \.self) { m in
+                        HStack {
+                            Text(Alerts.describe(m, allDayTime: r.wrappedValue.allDay ? allDayTime : nil))
+                            Spacer()
+                            Button {
+                                r.wrappedValue.alerts.removeAll { $0 == m }
+                            } label: { Image(systemName: "minus.circle.fill").foregroundStyle(.red) }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    let choices = (r.wrappedValue.allDay ? Alerts.allDayPresets : Alerts.presets)
+                        .filter { !r.wrappedValue.alerts.contains($0) }
+                    if !choices.isEmpty && r.wrappedValue.alerts.count < 10 {
+                        Menu {
+                            ForEach(choices, id: \.self) { m in
+                                Button(Alerts.describe(m, allDayTime: r.wrappedValue.allDay ? allDayTime : nil)) {
+                                    r.wrappedValue.alerts.append(m)
+                                }
+                            }
+                        } label: { Label("Add alert", systemImage: "plus") }
+                    }
+                }
+            }
+
+            Section {
+                Picker("Category", selection: r.categoryId) {
+                    Text("Inbox").tag(String?.none)
+                    ForEach(store.categories.treeOrder(), id: \.category.id) { item in
+                        Text(item.depth == 1 ? "    \(item.category.name)" : item.category.name)
+                            .tag(Optional(item.category.id))
+                    }
+                }
+            }
+
+            Section {
+                Button(r.wrappedValue.isDone ? "Mark not done" : "Mark done") {
+                    r.wrappedValue.completedAt = r.wrappedValue.isDone ? nil : Date()
+                    dismiss()
+                }
+                Button("Delete", role: .destructive) { confirmDelete = true }
+            }
+        }
+        .confirmationDialog("Delete this reminder?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Delete", role: .destructive) {
+                if let d = draft {
+                    draft = nil
+                    original = nil
+                    Task { await store.delete(d) }
+                }
+                dismiss()
+            }
+        }
+    }
+
+    private func nextHour() -> Date {
+        let cal = Calendar.current
+        let start = cal.dateInterval(of: .hour, for: Date())!.start
+        return cal.date(byAdding: .hour, value: 1, to: start)!
+    }
+
+    private func atAllDayTime(_ d: Date) -> Date {
+        let (h, m) = Alerts.parseHHMM(allDayTime) ?? (9, 0)
+        return Calendar.current.date(bySettingHour: h, minute: m, second: 0, of: d) ?? d
+    }
+
+    /// Sends only what changed.
+    private func save() {
+        guard let d = draft, let o = original else { return }
+        var f: [String: Any] = [:]
+        let title = d.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if title != o.title && !title.isEmpty { f["title"] = title }
+        if d.notes != o.notes { f["notes"] = d.notes }
+        if d.dueAt != o.dueAt { f["dueAt"] = d.dueAt.map(API.iso) ?? NSNull() }
+        if d.allDay != o.allDay { f["allDay"] = d.allDay }
+        if d.recurrence != o.recurrence {
+            f["recurrence"] = d.recurrence.map { ["freq": $0.freq, "interval": $0.interval] as [String: Any] } ?? NSNull()
+        }
+        if d.alarm != o.alarm { f["alarm"] = d.alarm }
+        if d.nag != o.nag { f["nag"] = d.nag }
+        if d.nagMinutes != o.nagMinutes { f["nagMinutes"] = d.nagMinutes }
+        if d.alerts.sorted() != o.alerts.sorted() { f["alerts"] = d.alerts.sorted(by: >) }
+        if d.categoryId != o.categoryId { f["categoryId"] = d.categoryId ?? NSNull() }
+        if d.isDone != o.isDone { f["completed"] = d.isDone }
+        original = d
+        guard !f.isEmpty else { return }
+        Task { await store.update(id, f) }
+    }
+}
