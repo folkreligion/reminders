@@ -172,6 +172,10 @@ struct ReminderRow: View {
                     }
                     if reminder.alarm { Image(systemName: "alarm").foregroundStyle(.orange) }
                     if reminder.recurrence != nil { Image(systemName: "repeat") }
+                    if let p = reminder.place {
+                        Label(p.name, systemImage: p.arriving ? "location.fill" : "location.slash")
+                            .labelStyle(.titleAndIcon)
+                    }
                     if let e = reminder.expiresOn { Text("Expires \(e)") }
                     if showCategory, reminder.categoryId != nil {
                         Text(store.categories.label(for: reminder.categoryId))

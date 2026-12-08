@@ -111,7 +111,7 @@ final class Alarms {
         let r = Reminder(id: reminderId, categoryId: nil, title: title, notes: "", dueAt: nil, allDay: false,
                          recurrence: nil, nag: false, nagMinutes: 10, alarm: true, alerts: [], alertsDone: nil,
                          alertSnoozedUntil: nil, completedAt: nil, source: "app", snoozedFrom: nil,
-                         expiresOn: nil, storage: nil, createdAt: Date())
+                         expiresOn: nil, storage: nil, place: nil, createdAt: Date())
         await schedule(id: id, at: Date().addingTimeInterval(Double(Self.snoozeMinutes) * 60), reminder: r, alertAt: nil)
     }
 

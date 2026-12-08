@@ -9,7 +9,7 @@ import { parseHHMM, parseReminder } from "./parse";
 import { TZDate } from "@date-fns/tz";
 import { nextOccurrence, type Recurrence } from "./recurrence";
 import { normalizeAlerts, pruneTimes } from "./alerts";
-import type { CategoryDTO, PhotoDTO, ReminderDTO } from "./types";
+import type { CategoryDTO, PhotoDTO, Place, ReminderDTO } from "./types";
 
 const { reminders, categories } = schema;
 
@@ -37,6 +37,7 @@ export function toDTO(r: Reminder, photos?: PhotoDTO[]): ReminderDTO {
     snoozedFrom: r.snoozedFrom?.toISOString() ?? null,
     expiresOn: r.expiresOn ?? null,
     storage: r.storage ?? null,
+    place: r.place ?? null,
     createdAt: r.createdAt.toISOString(),
   };
 }
@@ -220,6 +221,7 @@ export type ReminderPatch = Partial<{
   /** Kitchen: YYYY-MM-DD it expires (the reminder moves to match), or null. */
   expiresOn: string | null;
   storage: Storage | null;
+  place: Place | null;
 }>;
 
 export async function updateReminder(user: User, id: string, patch: ReminderPatch) {
@@ -242,6 +244,7 @@ export async function updateReminder(user: User, id: string, patch: ReminderPatc
   if (patch.nagMinutes !== undefined) set.nagMinutes = Math.min(24 * 60, Math.max(1, Math.round(patch.nagMinutes)));
   if (patch.categoryId !== undefined) set.categoryId = patch.categoryId;
   if (patch.storage !== undefined) set.storage = patch.storage;
+  if (patch.place !== undefined) set.place = patch.place;
   if ((patch.expiresOn !== undefined || patch.storage !== undefined) && patch.dueAt === undefined) {
     const expiresOn = patch.expiresOn !== undefined ? patch.expiresOn : current.expiresOn;
     if (patch.expiresOn !== undefined) set.expiresOn = patch.expiresOn;
@@ -306,6 +309,7 @@ export async function updateReminder(user: User, id: string, patch: ReminderPatc
             nagMinutes: set.nagMinutes ?? current.nagMinutes,
             alarm: set.alarm ?? current.alarm,
             alerts: set.alerts ?? current.alerts,
+            place: set.place !== undefined ? set.place : current.place,
             previousId: current.id,
             source: current.source,
           })

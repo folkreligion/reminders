@@ -12,6 +12,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import type { Recurrence } from "@/lib/recurrence";
+import type { Place } from "@/lib/types";
 
 const ts = (name: string) => timestamp(name, { withTimezone: true });
 
@@ -91,6 +92,8 @@ export const reminders = pgTable(
     // Kitchen items: the date it expires (no time) and where it's kept.
     expiresOn: date("expires_on", { mode: "string" }),
     storage: text("storage").$type<"fridge" | "freezer" | "pantry">(),
+    // Location reminders (set on the iPhone): the phone reminds you on arriving or leaving.
+    place: jsonb("place").$type<Place>(),
     createdAt: ts("created_at").notNull().defaultNow(),
     updatedAt: ts("updated_at").notNull().defaultNow(),
   },

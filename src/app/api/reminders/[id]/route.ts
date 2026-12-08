@@ -28,6 +28,16 @@ const Patch = z
     alertSnoozeUntil: z.string().datetime({ offset: true }).nullable(),
     expiresOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
     storage: z.enum(["fridge", "freezer", "pantry"]).nullable(),
+    place: z
+      .object({
+        name: z.string().trim().min(1).max(200),
+        address: z.string().trim().max(300).optional(),
+        lat: z.number().min(-90).max(90),
+        lng: z.number().min(-180).max(180),
+        radius: z.number().min(50).max(5000),
+        on: z.enum(["arrive", "leave"]),
+      })
+      .nullable(),
   })
   .partial();
 

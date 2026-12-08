@@ -121,6 +121,8 @@ struct ReminderEditor: View {
                 }
             }
 
+            PlaceSection(place: r.place)
+
             Section {
                 Picker("Category", selection: r.categoryId) {
                     Text("Inbox").tag(String?.none)
@@ -178,6 +180,7 @@ struct ReminderEditor: View {
         if d.nag != o.nag { f["nag"] = d.nag }
         if d.nagMinutes != o.nagMinutes { f["nagMinutes"] = d.nagMinutes }
         if d.alerts.sorted() != o.alerts.sorted() { f["alerts"] = d.alerts.sorted(by: >) }
+        if d.place != o.place { f["place"] = d.place?.json ?? NSNull() }
         if d.categoryId != o.categoryId { f["categoryId"] = d.categoryId ?? NSNull() }
         if d.isDone != o.isDone { f["completed"] = d.isDone }
         original = d

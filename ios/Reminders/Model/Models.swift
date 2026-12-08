@@ -54,9 +54,30 @@ struct Reminder: Codable, Identifiable, Hashable, Sendable {
     /// Kitchen items: "YYYY-MM-DD" it expires, and where it's kept.
     var expiresOn: String?
     var storage: String?
+    /// Remind on arriving at or leaving a place.
+    var place: Place?
     var createdAt: Date
 
     var isDone: Bool { completedAt != nil }
+}
+
+struct Place: Codable, Hashable, Sendable {
+    var name: String
+    var address: String?
+    var lat: Double
+    var lng: Double
+    /// Meters.
+    var radius: Double
+    /// "arrive" or "leave".
+    var on: String
+
+    var arriving: Bool { on == "arrive" }
+
+    var json: [String: Any] {
+        var d: [String: Any] = ["name": name, "lat": lat, "lng": lng, "radius": radius, "on": on]
+        if let address, !address.isEmpty { d["address"] = address }
+        return d
+    }
 }
 
 struct Category: Codable, Identifiable, Hashable, Sendable {

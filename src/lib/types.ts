@@ -24,6 +24,8 @@ export type ReminderDTO = {
   /** Kitchen items: YYYY-MM-DD it expires, and where it's kept. */
   expiresOn: string | null;
   storage: "fridge" | "freezer" | "pantry" | null;
+  /** Remind on arriving at or leaving a place (the iPhone app watches for it). */
+  place: Place | null;
   createdAt: string;
   /** Only present when the server loaded them (the list does; most updates don't). */
   photos?: PhotoDTO[];
@@ -46,4 +48,15 @@ export type CategoryDTO = {
   kind: "normal" | "list" | "kitchen";
   /** Set for a section of another category. */
   parentId: string | null;
+};
+
+export type Place = {
+  name: string;
+  /** Street address or other detail shown under the name. */
+  address?: string;
+  lat: number;
+  lng: number;
+  /** Meters. */
+  radius: number;
+  on: "arrive" | "leave";
 };

@@ -64,6 +64,13 @@
       "when": 1796357473971,
       "tag": "0008_all_day_time",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796756922188,
+      "tag": "0009_place",
+      "breakpoints": true
     }
   ]
 }

@@ -1,5 +1,5 @@
 "use client";
-import type { CategoryDTO, ReminderDTO } from "@/lib/types";
+import type { CategoryDTO, Place, ReminderDTO } from "@/lib/types";
 import type { Recurrence } from "@/lib/recurrence";
 
 async function req<T>(url: string, init?: RequestInit): Promise<T> {
@@ -33,6 +33,7 @@ export type Patch = Partial<{
   alertSnoozeUntil: string | null;
   expiresOn: string | null;
   storage: "fridge" | "freezer" | "pantry" | null;
+  place: Place | null;
 }>;
 
 export const api = {

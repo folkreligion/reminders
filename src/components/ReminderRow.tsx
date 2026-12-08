@@ -168,7 +168,7 @@ export function ReminderRow(props: Props) {
 }
 
 function Meta({ r, cat, catName, overdue }: { r: ReminderDTO; cat: CategoryDTO | null; catName: string; overdue: boolean }) {
-  if (!r.dueAt && !r.expiresOn && !cat && !r.nag && !r.alarm && r.source !== "email" && !r.notes) return null;
+  if (!r.dueAt && !r.expiresOn && !cat && !r.nag && !r.alarm && !r.place && r.source !== "email" && !r.notes) return null;
   return (
     <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-neutral-500">
       {r.expiresOn && !r.completedAt ? (
@@ -181,6 +181,9 @@ function Meta({ r, cat, catName, overdue }: { r: ReminderDTO; cat: CategoryDTO |
           {soonLabel(r) ?? dueLabel(r.dueAt, r.allDay)}
         </span>
       ) : null}
+      {r.place && (
+        <span title={r.place.address}>📍 {r.place.on === "arrive" ? "Arriving at" : "Leaving"} {r.place.name}</span>
+      )}
       {r.storage && cat && (
         <span>{STORAGE_ICON[r.storage]} {STORAGE_LABEL[r.storage]}</span>
       )}
@@ -325,6 +328,18 @@ function Editor({ r, categories, onPatch, onDelete, onOpen, onPhotosChange }: Pr
       )}
 
       {showSchedule && <WhenSection r={r} onPatch={onPatch} field={field} />}
+
+      {r.place && (
+        <div className="flex items-center gap-2 text-sm">
+          <span>
+            📍 {r.place.on === "arrive" ? "When I arrive at" : "When I leave"} <b>{r.place.name}</b>
+            <span className="text-neutral-500"> · reminds you on your iPhone</span>
+          </span>
+          <button type="button" onClick={() => onPatch({ place: null })} className="text-xs text-red-600 underline">
+            Remove
+          </button>
+        </div>
+      )}
 
       <div className="flex flex-wrap items-center gap-2">
         <select

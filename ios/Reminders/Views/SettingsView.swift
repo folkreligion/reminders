@@ -10,6 +10,7 @@ struct SettingsView: View {
     @State private var confirmDelete = false
     @State private var deleteText = ""
     @State private var alarmsOn = Alarms.shared.authorized
+    private var places: Places { Places.shared }
 
     var body: some View {
         Form {
@@ -53,6 +54,25 @@ struct SettingsView: View {
                 Text("Alarms")
             } footer: {
                 Text("Reminders marked Alarm ring like the Clock app, even on silent, until you tap Done or Snooze (\(Alarms.snoozeMinutes) min).")
+            }
+
+            Section {
+                if places.allowed {
+                    Label("Location reminders are on", systemImage: "location.fill").foregroundStyle(.green)
+                } else if places.denied {
+                    Label("Location is off", systemImage: "location.slash").foregroundStyle(.red)
+                    Button("Turn on in Settings") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                    }
+                } else {
+                    Button("Allow location reminders") {
+                        Task { if await places.requestPermission() { store.reschedule() } }
+                    }
+                }
+            } header: {
+                Text("Places")
+            } footer: {
+                Text("“While using the app” is enough. Your location stays on your phone; only the places you pick are saved.")
             }
 
             Section {

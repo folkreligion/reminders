@@ -44,6 +44,7 @@ targets:
         # Picks up changes made on the web so notifications stay current.
         UIBackgroundModes: [fetch]
         BGTaskSchedulerPermittedIdentifiers: [refresh]
+        NSLocationWhenInUseUsageDescription: So a reminder can go off when you arrive at or leave a place you chose. Your location stays on your phone.
         NSAlarmKitUsageDescription: Reminders you mark as alarms ring like the Clock app, even on silent.
         # Only standard HTTPS: no export-compliance paperwork on each upload.
         ITSAppUsesNonExemptEncryption: false

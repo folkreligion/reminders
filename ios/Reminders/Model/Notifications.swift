@@ -1,5 +1,6 @@
 import Foundation
 import UserNotifications
+import CoreLocation
 
 extension Notification.Name {
     /// A notification button changed a reminder; screens should reload.
@@ -25,6 +26,7 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate, @unchecke
             UNNotificationCategory(identifier: "reminder", actions: [done, snoozeHour], intentIdentifiers: []),
             UNNotificationCategory(identifier: "alarm", actions: [done, snoozeShort], intentIdentifiers: []),
             UNNotificationCategory(identifier: "early", actions: [done, snoozeShort], intentIdentifiers: []),
+            UNNotificationCategory(identifier: "place", actions: [done], intentIdentifiers: []),
         ])
     }
 
@@ -59,14 +61,30 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate, @unchecke
             if r.alarm && alarmsOnPhone { continue }
             plans += plan(r, due: due, now: now)
         }
+        // Places come first: iOS watches at most 20 of them per app.
+        let places = Places.canWatch ? reminders.filter { !$0.isDone && $0.place != nil }.prefix(Places.limit) : []
         plans.sort { $0.at < $1.at }
-        let chosen = plans.prefix(limit)
+        let chosen = plans.prefix(limit - places.count)
         center.removeAllPendingNotificationRequests()
+        for r in places { center.add(placeRequest(r, r.place!)) }
         for p in chosen {
             let comps = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: p.at)
             let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
             center.add(UNNotificationRequest(identifier: p.id, content: p.content, trigger: trigger))
         }
+    }
+
+    /// Fires every time you arrive (or leave) until the reminder is done, even when the app isn't running.
+    private func placeRequest(_ r: Reminder, _ p: Place) -> UNNotificationRequest {
+        let region = CLCircularRegion(center: CLLocationCoordinate2D(latitude: p.lat, longitude: p.lng),
+                                      radius: min(p.radius, 5000), identifier: r.id)
+        region.notifyOnEntry = p.arriving
+        region.notifyOnExit = !p.arriving
+        let c = content(r, category: "place")
+        c.interruptionLevel = .timeSensitive
+        c.body = p.arriving ? "You're at \(p.name)" : "You left \(p.name)"
+        return UNNotificationRequest(identifier: "\(r.id).place", content: c,
+                                     trigger: UNLocationNotificationTrigger(region: region, repeats: true))
     }
 
     private func plan(_ r: Reminder, due: Date, now: Date) -> [Planned] {

@@ -79,6 +79,9 @@ final class Store {
         Task {
             // Ask for alarm permission the first time a reminder needs one.
             if open.contains(where: \.alarm) && Alarms.shared.undecided { await Alarms.shared.requestPermission() }
+            if open.contains(where: { $0.place != nil }) && Places.shared.status == .notDetermined {
+                _ = await Places.shared.requestPermission()
+            }
             Notifications.shared.schedule(open, allDayTime: me?.allDayTime ?? "09:00", alarmsOnPhone: Alarms.shared.authorized)
             await Alarms.shared.sync(open)
         }
