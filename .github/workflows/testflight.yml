@@ -40,7 +40,14 @@ jobs:
           P8: ${{ secrets.ASC_KEY_P8 }}
         run: |
           mkdir -p "$RUNNER_TEMP/keys"
-          printf '%s\n' "$P8" > "$RUNNER_TEMP/keys/AuthKey.p8"
+          # Rebuild the key file whatever happened to its line breaks when pasted:
+          # keep only the base64 body, then wrap it the way the PEM format expects.
+          body=$(printf '%s' "$P8" | tr -d '\r' | sed -e 's/-----BEGIN[^-]*-----//g' -e 's/-----END[^-]*-----//g' | tr -d ' \n\t')
+          { echo "-----BEGIN PRIVATE KEY-----"; echo "$body" | fold -w 64; echo "-----END PRIVATE KEY-----"; } > "$RUNNER_TEMP/keys/AuthKey.p8"
+          # Shape check only (never prints the key): line count and whether it decodes.
+          echo "key lines: $(wc -l < "$RUNNER_TEMP/keys/AuthKey.p8"), body chars: ${#body}"
+          if echo "$body" | base64 -D > /dev/null 2>&1; then echo "base64 ok"; else echo "::error::ASC_KEY_P8 isn't valid base64. Re-copy the whole .p8 file."; exit 1; fi
+          openssl pkey -in "$RUNNER_TEMP/keys/AuthKey.p8" -noout && echo "key reads ok"
       - name: Archive (signed)
         env:
           KEY_ID: ${{ secrets.ASC_KEY_ID }}
