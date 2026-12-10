@@ -15,6 +15,7 @@ const Patch = z
     kind: z.enum(["normal", "list", "kitchen"]),
     // Make it a section of another category, or top-level again with null.
     parentId: z.string().uuid().nullable(),
+    icon: z.string().regex(/^[a-z0-9-]{1,40}$/).nullable(),
   })
   .partial();
 

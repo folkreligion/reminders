@@ -1,4 +1,5 @@
 "use client";
+import { IconPicker } from "./CatIcon";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { PALETTE_CLIENT } from "./palette";
@@ -476,6 +477,7 @@ function Categories({ cats, setCats }: { cats: CategoryDTO[]; setCats: (c: Categ
         const hasSections = cats.some((x) => x.parentId === c.id);
         return (
           <div key={c.id} className={`flex flex-wrap items-center gap-x-2 gap-y-1 ${depth ? "border-l-2 border-black/10 pl-4 dark:border-white/15" : ""}`}>
+            <IconPicker c={c} onPick={(icon) => update(c, { icon })} />
             <select
               aria-label="Color"
               value={c.color}

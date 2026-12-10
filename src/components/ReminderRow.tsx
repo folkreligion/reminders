@@ -7,7 +7,8 @@ import { CategoryPicker } from "./CategoryPicker";
 import { dueLabel, isOverdue } from "./format";
 import { BellIcon, FolderIcon, MailIcon, RepeatIcon, SnoozeIcon, TrashIcon } from "./Icons";
 import { PhotoPanel, PhotoThumb } from "./Photos";
-import { WhenSection } from "./WhenSection";
+import { nudgeLabel, WhenSection } from "./WhenSection";
+import { CatIcon } from "./CatIcon";
 import { ExpiryBadge, KitchenFields } from "./Kitchen";
 import { STORAGE_ICON, STORAGE_LABEL } from "@/lib/kitchen";
 import { catLabel, treeOrder } from "@/lib/category-tree";
@@ -168,7 +169,7 @@ export function ReminderRow(props: Props) {
 }
 
 function Meta({ r, cat, catName, overdue }: { r: ReminderDTO; cat: CategoryDTO | null; catName: string; overdue: boolean }) {
-  if (!r.dueAt && !r.expiresOn && !cat && !r.nag && !r.alarm && !r.place && r.source !== "email" && !r.notes) return null;
+  if (!r.dueAt && !r.expiresOn && !cat && !r.nag && !r.alarm && !r.place && !r.focused && r.source !== "email" && !r.notes) return null;
   return (
     <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-neutral-500">
       {r.expiresOn && !r.completedAt ? (
@@ -181,6 +182,7 @@ function Meta({ r, cat, catName, overdue }: { r: ReminderDTO; cat: CategoryDTO |
           {soonLabel(r) ?? dueLabel(r.dueAt, r.allDay)}
         </span>
       ) : null}
+      {r.focused && !r.completedAt && <span className="text-amber-500" title="Focus task">★ focus</span>}
       {r.place && (
         <span title={r.place.address}>📍 {r.place.on === "arrive" ? "Arriving at" : "Leaving"} {r.place.name}</span>
       )}
@@ -196,14 +198,14 @@ function Meta({ r, cat, catName, overdue }: { r: ReminderDTO; cat: CategoryDTO |
         <span className="text-red-600" title="Rings as an alarm until you stop it">⏰ alarm</span>
       )}
       {r.nag && (
-        <span className="inline-flex items-center gap-0.5 text-amber-600" title={`Nags every ${r.nagMinutes} min`}>
-          <BellIcon /> nag
+        <span className="inline-flex items-center gap-0.5 text-amber-600" title={`Nudges every ${nudgeLabel(r.nagMinutes)}`}>
+          <BellIcon /> nudge
         </span>
       )}
       {r.source === "email" && <MailIcon className="text-neutral-400" />}
       {cat && (
         <span className="inline-flex items-center gap-1">
-          <span className="h-1.5 w-1.5 rounded-full" style={{ background: cat.color }} />
+          <CatIcon c={cat} size={6} />
           {catName}
         </span>
       )}
@@ -342,6 +344,14 @@ function Editor({ r, categories, onPatch, onDelete, onOpen, onPhotosChange }: Pr
       )}
 
       <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => onPatch({ focused: !r.focused })}
+          aria-pressed={r.focused}
+          className={`${field} ${r.focused ? "border-amber-400 bg-amber-50 text-amber-700 dark:bg-amber-500/10" : ""}`}
+        >
+          {r.focused ? "★ Focus task" : "☆ Mark as focus"}
+        </button>
         <select
           value={r.categoryId ?? ""}
           onChange={(e) => onPatch({ categoryId: e.target.value || null })}

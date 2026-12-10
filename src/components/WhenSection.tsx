@@ -213,12 +213,12 @@ function Alerts({ r, onPatch, field }: { r: ReminderDTO; onPatch: (p: Patch) => 
         </label>
         <label className={`${field} flex cursor-pointer items-center gap-2`}>
           <input type="checkbox" checked={r.nag} onChange={(e) => onPatch({ nag: e.target.checked })} />
-          Nag until done
+          Nudge until done
         </label>
         {r.nag && (
-          <select value={r.nagMinutes} onChange={(e) => onPatch({ nagMinutes: Number(e.target.value) })} className={field} aria-label="Nag interval">
-            {[5, 10, 15, 30, 60, 120].map((m) => (
-              <option key={m} value={m}>every {m < 60 ? `${m} min` : `${m / 60} hr`}</option>
+          <select value={r.nagMinutes} onChange={(e) => onPatch({ nagMinutes: Number(e.target.value) })} className={field} aria-label="Nudge interval">
+            {[...new Set([...NUDGE_CHOICES, r.nagMinutes])].sort((a, b) => a - b).map((m) => (
+              <option key={m} value={m}>every {nudgeLabel(m)}</option>
             ))}
           </select>
         )}
@@ -249,4 +249,13 @@ function QuickBtn({ children, onClick, submit }: { children: React.ReactNode; on
       {children}
     </button>
   );
+}
+
+/** How often "Nudge until done" repeats, in minutes: from 15 minutes up to once a day. */
+export const NUDGE_CHOICES = [15, 30, 60, 120, 180, 240, 360, 480, 720, 1440];
+
+export function nudgeLabel(m: number) {
+  if (m === 1440) return "day";
+  if (m >= 60 && m % 60 === 0) return m === 60 ? "hour" : `${m / 60} hours`;
+  return `${m} min`;
 }

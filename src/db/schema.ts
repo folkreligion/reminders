@@ -48,6 +48,8 @@ export const categories = pgTable(
     // A section of another category (one level deep), e.g. House Work › Basement.
     // Deleting the parent makes its sections top-level categories.
     parentId: uuid("parent_id").references((): AnyPgColumn => categories.id, { onDelete: "set null" }),
+    // A one-color symbol shown next to the name (see src/lib/icons.ts), e.g. "home".
+    icon: text("icon"),
     createdAt: ts("created_at").notNull().defaultNow(),
   },
   (t) => [index("categories_user_idx").on(t.userId)],
@@ -94,6 +96,8 @@ export const reminders = pgTable(
     storage: text("storage").$type<"fridge" | "freezer" | "pantry">(),
     // Location reminders (set on the iPhone): the phone reminds you on arriving or leaving.
     place: jsonb("place").$type<Place>(),
+    // Starred as a focus task: collected in the Focus list.
+    focused: boolean("focused").notNull().default(false),
     createdAt: ts("created_at").notNull().defaultNow(),
     updatedAt: ts("updated_at").notNull().defaultNow(),
   },

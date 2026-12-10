@@ -34,6 +34,7 @@ export type Patch = Partial<{
   expiresOn: string | null;
   storage: "fridge" | "freezer" | "pantry" | null;
   place: Place | null;
+  focused: boolean;
 }>;
 
 export const api = {
@@ -49,7 +50,7 @@ export const api = {
   remove: (id: string) => req(`/api/reminders/${id}`, { method: "DELETE" }),
   addCategory: (name: string, parentId: string | null = null) =>
     req<CategoryDTO>("/api/categories", { method: "POST", body: JSON.stringify({ name, parentId }) }),
-  updateCategory: (id: string, patch: Partial<Pick<CategoryDTO, "name" | "color" | "position" | "kind" | "parentId">>) =>
+  updateCategory: (id: string, patch: Partial<Pick<CategoryDTO, "name" | "color" | "position" | "kind" | "parentId" | "icon">>) =>
     req<CategoryDTO>(`/api/categories/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
   removeCategory: (id: string) => req(`/api/categories/${id}`, { method: "DELETE" }),
 };

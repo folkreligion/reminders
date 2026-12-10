@@ -38,12 +38,13 @@ export function toDTO(r: Reminder, photos?: PhotoDTO[]): ReminderDTO {
     expiresOn: r.expiresOn ?? null,
     storage: r.storage ?? null,
     place: r.place ?? null,
+    focused: r.focused ?? false,
     createdAt: r.createdAt.toISOString(),
   };
 }
 
 export function categoryDTO(c: Category): CategoryDTO {
-  return { id: c.id, name: c.name, color: c.color, position: c.position, kind: c.kind, parentId: c.parentId };
+  return { id: c.id, name: c.name, color: c.color, position: c.position, kind: c.kind, parentId: c.parentId, icon: c.icon ?? null };
 }
 
 export async function listCategories(userId: string) {
@@ -222,6 +223,7 @@ export type ReminderPatch = Partial<{
   expiresOn: string | null;
   storage: Storage | null;
   place: Place | null;
+  focused: boolean;
 }>;
 
 export async function updateReminder(user: User, id: string, patch: ReminderPatch) {
@@ -245,6 +247,7 @@ export async function updateReminder(user: User, id: string, patch: ReminderPatc
   if (patch.categoryId !== undefined) set.categoryId = patch.categoryId;
   if (patch.storage !== undefined) set.storage = patch.storage;
   if (patch.place !== undefined) set.place = patch.place;
+  if (patch.focused !== undefined) set.focused = patch.focused;
   if ((patch.expiresOn !== undefined || patch.storage !== undefined) && patch.dueAt === undefined) {
     const expiresOn = patch.expiresOn !== undefined ? patch.expiresOn : current.expiresOn;
     if (patch.expiresOn !== undefined) set.expiresOn = patch.expiresOn;
@@ -310,6 +313,7 @@ export async function updateReminder(user: User, id: string, patch: ReminderPatc
             alarm: set.alarm ?? current.alarm,
             alerts: set.alerts ?? current.alerts,
             place: set.place !== undefined ? set.place : current.place,
+            focused: set.focused ?? current.focused,
             previousId: current.id,
             source: current.source,
           })

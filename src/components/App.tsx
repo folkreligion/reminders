@@ -1,4 +1,5 @@
 "use client";
+import { CatIcon } from "./CatIcon";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { format, startOfDay } from "date-fns";
@@ -471,11 +472,7 @@ export default function App() {
               active={view.kind === "category" && view.id === c.id}
               onClick={() => setView({ kind: "category", id: c.id })}
               icon={
-                depth ? (
-                  <span className="mx-[4px] h-2 w-2 rounded-full opacity-70" style={{ background: c.color }} />
-                ) : (
-                  <span className="mx-[3px] h-3 w-3 rounded-full" style={{ background: c.color }} />
-                )
+                <span className="flex w-[18px] justify-center"><CatIcon c={c} size={depth ? 8 : 12} faded={!!depth} /></span>
               }
               count={open.filter((r) => r.categoryId && ids.has(r.categoryId)).length}
             >
@@ -530,7 +527,7 @@ export default function App() {
             <MenuIcon />
           </button>
           <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight md:text-3xl">
-            {currentCategory && <span className="h-3.5 w-3.5 shrink-0 rounded-full" style={{ background: currentCategory.color }} />}
+            {currentCategory && <CatIcon c={currentCategory} size={14} />}
             {parentCategory && (
               <button
                 onClick={() => setView({ kind: "category", id: parentCategory.id })}

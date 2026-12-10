@@ -71,6 +71,13 @@
       "when": 1796756922188,
       "tag": "0009_place",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796928396936,
+      "tag": "0010_focus_icons",
+      "breakpoints": true
     }
   ]
 }

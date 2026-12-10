@@ -26,6 +26,8 @@ export type ReminderDTO = {
   storage: "fridge" | "freezer" | "pantry" | null;
   /** Remind on arriving at or leaving a place (the iPhone app watches for it). */
   place: Place | null;
+  /** Starred as a focus task. */
+  focused: boolean;
   createdAt: string;
   /** Only present when the server loaded them (the list does; most updates don't). */
   photos?: PhotoDTO[];
@@ -48,6 +50,8 @@ export type CategoryDTO = {
   kind: "normal" | "list" | "kitchen";
   /** Set for a section of another category. */
   parentId: string | null;
+  /** One-color symbol name from src/lib/icons.ts, or null. */
+  icon: string | null;
 };
 
 export type Place = {
