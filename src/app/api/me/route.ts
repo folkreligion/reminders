@@ -1,3 +1,4 @@
+import bcrypt from "bcryptjs";
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { handler, HttpError, requireUser } from "@/lib/auth";
@@ -33,7 +34,7 @@ export const DELETE = handler(async () => {
 
 export const PATCH = handler(async (req: Request) => {
   const u = await requireUser();
-  const body = (await req.json().catch(() => ({}))) as { timezone?: string; timerAlarm?: unknown; allDayTime?: unknown };
+  const body = (await req.json().catch(() => ({}))) as { timezone?: string; timerAlarm?: unknown; allDayTime?: unknown; newPassword?: unknown };
   const set: Partial<typeof schema.users.$inferInsert> = {};
   if (body.timezone !== undefined) {
     const tz = validTz(body.timezone);
@@ -45,6 +46,12 @@ export const PATCH = handler(async (req: Request) => {
     if (typeof body.allDayTime !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(body.allDayTime))
       throw new HttpError(400, "Pick a time like 09:00");
     set.allDayTime = body.allDayTime;
+  }
+  // Being signed in is the proof it's you, so the old password isn't needed (it may be forgotten).
+  if (body.newPassword !== undefined) {
+    if (typeof body.newPassword !== "string" || body.newPassword.length < 8 || body.newPassword.length > 200)
+      throw new HttpError(400, "Use at least 8 characters");
+    set.passwordHash = await bcrypt.hash(body.newPassword, 10);
   }
   if (!Object.keys(set).length) throw new HttpError(400, "Nothing to change");
   const db = await getDb();

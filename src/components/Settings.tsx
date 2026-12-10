@@ -95,6 +95,7 @@ export default function Settings() {
             Sign out
           </button>
         </div>
+        <ChangePassword />
         <div className="mt-4 border-t border-black/5 pt-4 text-sm dark:border-white/10">
           <button
             className="font-medium text-red-600"
@@ -320,6 +321,49 @@ function Notifications({ vapidKey }: { vapidKey: string | null }) {
       {msg && <p className="mt-2 text-neutral-500">{msg}</p>}
       <p className="mt-3 text-xs text-neutral-500">Turn it on for each device you want reminders on (phone, laptop).</p>
     </div>
+  );
+}
+
+function ChangePassword() {
+  const [pw, setPw] = useState("");
+  const [msg, setMsg] = useState("");
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMsg("Saving…");
+    const res = await fetch("/api/me", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ newPassword: pw }),
+    });
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    if (!res.ok) return setMsg(data.error ?? "Couldn’t save. Try again.");
+    setPw("");
+    setMsg("Password changed. Use it to sign in on the iPhone app.");
+  };
+  return (
+    <form onSubmit={save} className="mt-4 space-y-2 border-t border-black/5 pt-4 text-sm dark:border-white/10">
+      <label className="block font-medium" htmlFor="new-password">Change password</label>
+      <div className="flex flex-wrap gap-2">
+        <input
+          id="new-password"
+          type="password"
+          autoComplete="new-password"
+          minLength={8}
+          value={pw}
+          onChange={(e) => setPw(e.target.value)}
+          placeholder="New password (8+ characters)"
+          className="min-w-0 flex-1 rounded-lg border border-black/10 bg-transparent px-2 py-1.5 dark:border-white/15"
+        />
+        <button
+          type="submit"
+          disabled={pw.length < 8}
+          className="rounded-lg bg-blue-600 px-3 py-1.5 font-medium text-white disabled:opacity-30"
+        >
+          Save
+        </button>
+      </div>
+      {msg && <p className="text-neutral-500" role="status">{msg}</p>}
+    </form>
   );
 }
 
