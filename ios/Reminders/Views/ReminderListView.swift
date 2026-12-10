@@ -207,8 +207,8 @@ struct InlineAdd: View {
         guard !t.isEmpty else { return }
         text = ""
         focused = true // stay ready for the next line
-        if case .today = filter, !t.lowercased().contains("today") { t += " today" }
-        if case .day(let d) = filter { t += " " + d.formatted(.dateTime.month(.wide).day().year()) }
+        if filter == .today, !t.lowercased().contains("today") { t += " today" }
+        if case .day(let d)? = filter { t += " " + d.formatted(.dateTime.month(.wide).day().year()) }
         let target = target
         Task { await store.add(t, categoryId: target.categoryId, focused: target.focused) }
     }
