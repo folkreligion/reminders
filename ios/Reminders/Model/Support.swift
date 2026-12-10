@@ -1,12 +1,101 @@
 import Foundation
 import Observation
 
-/// Which reminder to open, e.g. after tapping a notification.
+/// Sheets shown over any screen: a reminder's details, or adding a new one.
 @MainActor
 @Observable
 final class Router {
     static let shared = Router()
-    var openReminderId: String?
+    var editing: EditTarget?
+    var adding: AddTarget?
+    /// Kept for notification taps.
+    var openReminderId: String? {
+        get { editing?.id }
+        set { editing = newValue.map(EditTarget.init) }
+    }
+}
+
+struct EditTarget: Identifiable, Hashable { var id: String }
+
+struct AddTarget: Identifiable, Hashable {
+    var categoryId: String?
+    var focused = false
+    var id: String { "\(categoryId ?? "inbox")\(focused)" }
+}
+
+/// How often "Nudge until done" repeats, in minutes (matches the web).
+enum Nudge {
+    static let choices = [15, 30, 60, 120, 180, 240, 360, 480, 720, 1440]
+
+    static func label(_ m: Int) -> String {
+        if m == 1440 { return "Every day" }
+        if m >= 60 && m % 60 == 0 { return m == 60 ? "Every hour" : "Every \(m / 60) hours" }
+        return "Every \(m) min"
+    }
+
+    /// The next `count` nudges after now (or after the due time, if that's later).
+    static func upcoming(due: Date, every minutes: Int, after now: Date, count: Int) -> [Date] {
+        let step = Double(max(1, minutes)) * 60
+        let first = max(1, Int((now.timeIntervalSince(due) / step).rounded(.down)) + 1)
+        return (first..<(first + count)).map { due.addingTimeInterval(Double($0) * step) }
+    }
+}
+
+/// How a list is ordered. Remembered per screen.
+enum SortOrder: String, CaseIterable, Identifiable {
+    case due, newest, oldest, title, category
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .due: return "Due date"
+        case .newest: return "Newest added"
+        case .oldest: return "Oldest added"
+        case .title: return "Title (A–Z)"
+        case .category: return "Category"
+        }
+    }
+    var icon: String {
+        switch self {
+        case .due: return "calendar"
+        case .newest: return "arrow.down"
+        case .oldest: return "arrow.up"
+        case .title: return "textformat"
+        case .category: return "folder"
+        }
+    }
+}
+
+struct SortPrefs {
+    var order: SortOrder = .due
+    var triggeredFirst = true
+
+    static func load(_ key: String) -> SortPrefs {
+        let d = UserDefaults.standard
+        return SortPrefs(order: SortOrder(rawValue: d.string(forKey: "sort.\(key)") ?? "") ?? .due,
+                         triggeredFirst: d.object(forKey: "triggered.\(key)") as? Bool ?? true)
+    }
+
+    func save(_ key: String) {
+        UserDefaults.standard.set(order.rawValue, forKey: "sort.\(key)")
+        UserDefaults.standard.set(triggeredFirst, forKey: "triggered.\(key)")
+    }
+
+    func apply(_ list: [Reminder], label: (String?) -> String) -> [Reminder] {
+        let sorted: [Reminder]
+        switch order {
+        case .due: sorted = list.sorted(by: Reminder.order)
+        case .newest: sorted = list.sorted { $0.createdAt > $1.createdAt }
+        case .oldest: sorted = list.sorted { $0.createdAt < $1.createdAt }
+        case .title: sorted = list.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+        case .category:
+            sorted = list.sorted {
+                let a = label($0.categoryId), b = label($1.categoryId)
+                return a == b ? Reminder.order($0, $1) : a.localizedCaseInsensitiveCompare(b) == .orderedAscending
+            }
+        }
+        guard triggeredFirst else { return sorted }
+        return sorted.filter(\.isTriggered) + sorted.filter { !$0.isTriggered }
+    }
 }
 
 /// Early alert wording and choices, matching the web app.
@@ -75,6 +164,12 @@ extension Reminder {
         else if cal.isDateInYesterday(d) { day = "Yesterday" }
         else { day = d.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()) }
         return allDay ? day : "\(day) \(d.formatted(date: .omitted, time: .shortened))"
+    }
+
+    /// Its time has come (or passed) and it isn't done.
+    var isTriggered: Bool {
+        guard let d = dueAt, !isDone else { return false }
+        return allDay ? Calendar.current.startOfDay(for: d) <= Date() : d <= Date()
     }
 
     var isOverdue: Bool {

@@ -43,6 +43,12 @@ final class Alarms {
         for r in reminders where r.alarm && !r.isDone {
             guard let due = r.dueAt else { continue }
             if due > now { out.append(Planned(id: Self.uuid("\(r.id)@\(Int(due.timeIntervalSince1970))"), at: due, reminder: r)) }
+            // Nudges ring as alarms too, until it's done.
+            if r.nag {
+                for t in Nudge.upcoming(due: due, every: r.nagMinutes, after: now, count: 4) {
+                    out.append(Planned(id: Self.uuid("\(r.id)@\(Int(t.timeIntervalSince1970))"), at: t, reminder: r))
+                }
+            }
             guard r.snoozedFrom == nil else { continue }
             let done = Set((r.alertsDone ?? []).map { Int($0) })
             for a in Notifications.shared.alertTimes(r, due: due) where a.at > now {
@@ -111,7 +117,7 @@ final class Alarms {
         let r = Reminder(id: reminderId, categoryId: nil, title: title, notes: "", dueAt: nil, allDay: false,
                          recurrence: nil, nag: false, nagMinutes: 10, alarm: true, alerts: [], alertsDone: nil,
                          alertSnoozedUntil: nil, completedAt: nil, source: "app", snoozedFrom: nil,
-                         expiresOn: nil, storage: nil, place: nil, createdAt: Date())
+                         expiresOn: nil, storage: nil, place: nil, focused: false, createdAt: Date())
         await schedule(id: id, at: Date().addingTimeInterval(Double(Self.snoozeMinutes) * 60), reminder: r, alertAt: nil)
     }
 

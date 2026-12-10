@@ -56,10 +56,13 @@ struct Reminder: Codable, Identifiable, Hashable, Sendable {
     var storage: String?
     /// Remind on arriving at or leaving a place.
     var place: Place?
+    /// Starred as a focus task.
+    var focused: Bool = false
     var createdAt: Date
 
     var isDone: Bool { completedAt != nil }
 }
+
 
 struct Place: Codable, Hashable, Sendable {
     var name: String
@@ -89,6 +92,8 @@ struct Category: Codable, Identifiable, Hashable, Sendable {
     var kind: String
     /// Set for a section of another category.
     var parentId: String?
+    /// One-color symbol name (see Icons), or nil for a dot.
+    var icon: String?
 }
 
 struct Me: Codable, Sendable {

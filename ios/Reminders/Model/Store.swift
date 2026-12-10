@@ -92,19 +92,24 @@ final class Store {
     // MARK: Changes
 
     /// Adds from typed text; the server reads dates, repeats and #tags.
-    func add(_ text: String, categoryId: String?, creator: String? = nil) async -> Bool {
+    @discardableResult
+    func add(_ text: String, categoryId: String?, creator: String? = nil, focused: Bool = false) async -> Reminder? {
         var body: [String: Any] = ["text": text]
         body["categoryId"] = categoryId ?? NSNull()
         if let creator, !creator.isEmpty { body["creator"] = creator }
         do {
-            let r = try await API.get(Reminder.self, "/api/reminders", method: "POST", body: body)
+            var r = try await API.get(Reminder.self, "/api/reminders", method: "POST", body: body)
+            if focused {
+                r.focused = true
+                _ = try? await API.send("/api/reminders/\(r.id)", method: "PATCH", body: ["focused": true])
+            }
             reminders.append(r)
             if r.categoryId != categoryId { toast = "Added to \(categories.label(for: r.categoryId))" }
             reschedule()
-            return true
+            return r
         } catch {
             show(error)
-            return false
+            return nil
         }
     }
 
@@ -138,12 +143,33 @@ final class Store {
         reschedule()
     }
 
-    func addCategory(_ name: String, parentId: String? = nil) async {
+    @discardableResult
+    func addCategory(_ name: String, parentId: String? = nil) async -> Category? {
         var body: [String: Any] = ["name": name]
         if let parentId { body["parentId"] = parentId }
         do {
             let c = try await API.get(Category.self, "/api/categories", method: "POST", body: body)
             categories.append(c)
+            return c
+        } catch {
+            show(error)
+            return nil
+        }
+    }
+
+    /// Changes a category's name, color, symbol or type. NSNull() clears the symbol.
+    func updateCategory(_ id: String, _ fields: [String: Any]) async {
+        do {
+            let c = try await API.get(Category.self, "/api/categories/\(id)", method: "PATCH", body: fields)
+            if let i = categories.firstIndex(where: { $0.id == id }) { categories[i] = c }
+        } catch { show(error) }
+    }
+
+    /// Its reminders move to the Inbox; its sections become categories.
+    func deleteCategory(_ id: String) async {
+        do {
+            try await API.send("/api/categories/\(id)", method: "DELETE")
+            await load()
         } catch { show(error) }
     }
 

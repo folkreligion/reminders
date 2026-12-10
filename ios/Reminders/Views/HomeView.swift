@@ -2,97 +2,194 @@ import SwiftUI
 
 /// What a list screen shows.
 enum ListFilter: Hashable {
-    case today, upcoming, inbox, all, completed
+    case today, upcoming, inbox, all, completed, focus, alarms, places
     case category(String)
+    case day(Date)
+
+    /// Remembers each screen's sort order.
+    var key: String {
+        switch self {
+        case .category(let id): return "cat.\(id)"
+        case .day: return "day"
+        default: return "\(self)"
+        }
+    }
 }
 
 struct HomeView: View {
     @Environment(Store.self) private var store
-    @Environment(Router.self) private var router
     @State private var path = NavigationPath()
-    @State private var newCategory = false
-    @State private var categoryName = ""
+    @State private var editingCategory: CategoryEditTarget?
 
     var body: some View {
         NavigationStack(path: $path) {
-            List {
-                Section {
-                    link(.today, "Today", "calendar", .blue)
-                    link(.upcoming, "Upcoming", "calendar.badge.clock", .red)
-                    link(.inbox, "Inbox", "tray", .gray)
-                    link(.all, "All", "list.bullet", .indigo)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    header
+                    CalendarCard { day in path.append(ListFilter.day(day)) }
+                    tiles
+                    categoriesCard
                 }
-                Section("Categories") {
-                    ForEach(store.categories.treeOrder(), id: \.category.id) { item in
-                        NavigationLink(value: ListFilter.category(item.category.id)) {
-                            HStack {
-                                Circle().fill(Color(hex: item.category.color)).frame(width: 10, height: 10)
-                                Text(item.category.name)
-                                Spacer()
-                                count(.category(item.category.id))
-                            }
-                            .padding(.leading, item.depth == 1 ? 18 : 0)
-                        }
-                    }
-                    Button("New category", systemImage: "plus") { newCategory = true }
-                }
-                Section {
-                    link(.completed, "Completed", "checkmark.circle", .green)
-                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 96)
             }
-            .navigationTitle("Reminders")
+            .background(Theme.page.ignoresSafeArea())
             .navigationDestination(for: ListFilter.self) { ReminderListView(filter: $0) }
-            .navigationDestination(for: Reminder.ID.self) { id in ReminderEditor(id: id) }
             .toolbar {
-                NavigationLink { SettingsView() } label: { Image(systemName: "gearshape") }
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink { SettingsView() } label: { Image(systemName: "gearshape.fill") }
+                }
             }
             .refreshable { await store.load() }
-            .alert("New category", isPresented: $newCategory) {
-                TextField("Name", text: $categoryName)
-                Button("Add") {
-                    let name = categoryName.trimmingCharacters(in: .whitespaces)
-                    categoryName = ""
-                    if !name.isEmpty { Task { await store.addCategory(name) } }
-                }
-                Button("Cancel", role: .cancel) { categoryName = "" }
-            }
-            .onChange(of: router.openReminderId) { _, id in
-                if let id { path.append(id); router.openReminderId = nil }
-            }
+            .addButton()
+            .sheet(item: $editingCategory) { t in CategoryEditor(target: t) }
         }
+        .tint(Theme.tide)
         .overlay(alignment: .bottom) { ToastView() }
     }
 
-    private func link(_ f: ListFilter, _ title: String, _ icon: String, _ color: Color) -> some View {
-        NavigationLink(value: f) {
-            HStack {
-                Label { Text(title) } icon: { Image(systemName: icon).foregroundStyle(color) }
-                Spacer()
-                if f != .completed { count(f) }
+    private var header: some View {
+        HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(Date().formatted(.dateTime.weekday(.wide)))
+                    .font(.system(.largeTitle, design: .rounded, weight: .bold))
+                Text(Date().formatted(.dateTime.month(.wide).day().year()))
+                    .font(.system(.subheadline, design: .rounded))
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+        }
+        .padding(.top, 4)
+    }
+
+    // MARK: Smart lists
+
+    private struct Tile: Identifiable {
+        var filter: ListFilter
+        var title: String
+        var icon: String
+        var color: Color
+        var id: String { filter.key }
+    }
+
+    private var tileList: [Tile] {
+        [
+            Tile(filter: .today, title: "Today", icon: "sun.max.fill", color: Theme.amber),
+            Tile(filter: .upcoming, title: "Upcoming", icon: "calendar", color: Theme.tide),
+            Tile(filter: .focus, title: "Focus", icon: "scope", color: Theme.coral),
+            Tile(filter: .alarms, title: "Alarms", icon: "alarm.fill", color: Color(hex: "#7c3aed")),
+            Tile(filter: .places, title: "Places", icon: "mappin.and.ellipse", color: Theme.kelp),
+            Tile(filter: .inbox, title: "Inbox", icon: "tray.fill", color: Color(hex: "#64748b")),
+            Tile(filter: .all, title: "All", icon: "square.stack.3d.up.fill", color: Theme.navy),
+            Tile(filter: .completed, title: "Done", icon: "checkmark.seal.fill", color: Color(hex: "#16a34a")),
+        ]
+    }
+
+    private var tiles: some View {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+            ForEach(tileList) { t in
+                NavigationLink(value: t.filter) {
+                    let items = store.items(t.filter)
+                    let hot = items.filter(\.isTriggered).count
+                    HStack(spacing: 10) {
+                        Image(systemName: t.icon)
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 34, height: 34)
+                            .background(t.color, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        Text(t.title)
+                            .font(.system(.subheadline, design: .rounded, weight: .semibold))
+                            .foregroundStyle(.primary)
+                        Spacer(minLength: 0)
+                        VStack(alignment: .trailing, spacing: 0) {
+                            if t.filter != .completed {
+                                Text("\(items.count)").font(.system(.title3, design: .rounded, weight: .bold)).foregroundStyle(.primary)
+                            }
+                            if hot > 0 && t.filter != .completed {
+                                Text("\(hot) due").font(.caption2.weight(.semibold)).foregroundStyle(Theme.coral)
+                            }
+                        }
+                    }
+                    .card(padding: 12)
+                }
+                .buttonStyle(.plain)
             }
         }
     }
 
-    private func count(_ f: ListFilter) -> some View {
-        let n = store.items(f).count
-        return Text(n > 0 ? "\(n)" : "").foregroundStyle(.secondary)
+    // MARK: Categories
+
+    private var categoriesCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Categories").font(.system(.headline, design: .rounded))
+                Spacer()
+                Button {
+                    editingCategory = CategoryEditTarget(categoryId: nil, parentId: nil)
+                } label: { Label("New", systemImage: "plus.circle.fill").font(.subheadline.weight(.semibold)) }
+            }
+            VStack(spacing: 0) {
+                let top = store.categories.treeOrder().filter { $0.depth == 0 }.map(\.category)
+                ForEach(Array(top.enumerated()), id: \.element.id) { i, c in
+                    if i > 0 { Divider().overlay(Theme.line) }
+                    categoryRow(c, depth: 0)
+                    ForEach(store.categories.sections(of: c.id)) { s in categoryRow(s, depth: 1) }
+                }
+                if top.isEmpty {
+                    Text("No categories yet. Tap New to make one, like Work or House.")
+                        .font(.footnote).foregroundStyle(.secondary).padding(.vertical, 8)
+                }
+            }
+            .card(padding: 6)
+        }
+    }
+
+    private func categoryRow(_ c: Category, depth: Int) -> some View {
+        let n = store.items(.category(c.id)).count
+        return NavigationLink(value: ListFilter.category(c.id)) {
+            HStack(spacing: 10) {
+                CategoryMark(category: c, size: depth == 0 ? 17 : 14)
+                Text(c.name)
+                    .font(.system(depth == 0 ? .body : .subheadline, design: .rounded, weight: depth == 0 ? .regular : .bold))
+                    .foregroundStyle(.primary)
+                Spacer()
+                if n > 0 { Text("\(n)").foregroundStyle(.secondary).font(.subheadline) }
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            .padding(.vertical, depth == 0 ? 11 : 8)
+            .padding(.leading, depth == 0 ? 8 : 34)
+            .padding(.trailing, 8)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button("Edit", systemImage: "pencil") { editingCategory = CategoryEditTarget(categoryId: c.id, parentId: c.parentId) }
+            if depth == 0 {
+                Button("Add section", systemImage: "plus") { editingCategory = CategoryEditTarget(categoryId: nil, parentId: c.id) }
+            }
+        }
     }
 }
 
 extension Store {
     func items(_ f: ListFilter) -> [Reminder] {
-        let endOfToday = Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: Date()))!
+        let cal = Calendar.current
+        let endOfToday = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: Date()))!
         let open = reminders.filter { !$0.isDone }
         switch f {
-        case .today: return open.filter { ($0.dueAt ?? .distantFuture) < endOfToday }.sorted(by: Reminder.order)
-        case .upcoming: return open.filter { ($0.dueAt ?? .distantPast) >= endOfToday }.sorted(by: Reminder.order)
-        case .inbox: return open.filter { $0.categoryId == nil }.sorted(by: Reminder.order)
-        case .all: return open.sorted(by: Reminder.order)
+        case .today: return open.filter { ($0.dueAt ?? .distantFuture) < endOfToday }
+        case .upcoming: return open.filter { ($0.dueAt ?? .distantPast) >= endOfToday }
+        case .inbox: return open.filter { $0.categoryId == nil }
+        case .all: return open
+        case .focus: return open.filter(\.focused)
+        case .alarms: return open.filter(\.alarm)
+        case .places: return open.filter { $0.place != nil }
         case .completed:
             return reminders.filter(\.isDone).sorted { ($0.completedAt ?? .distantPast) > ($1.completedAt ?? .distantPast) }
+        case .day(let d): return open.filter { $0.dueAt.map { cal.isDate($0, inSameDayAs: d) } ?? false }
         case .category(let id):
             let ids = Set([id] + categories.sections(of: id).map(\.id))
-            return open.filter { $0.categoryId.map(ids.contains) ?? false }.sorted(by: Reminder.order)
+            return open.filter { $0.categoryId.map(ids.contains) ?? false }
         }
     }
 }

@@ -19,6 +19,22 @@ struct ReminderEditor: View {
         }
         .navigationTitle("Details")
         .navigationBarTitleDisplayMode(.inline)
+        .scrollContentBackground(.hidden)
+        .background(Theme.page.ignoresSafeArea())
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                if draft != nil {
+                    Button {
+                        draft?.focused.toggle()
+                    } label: {
+                        Label(draft?.focused == true ? "Focus task" : "Add to Focus", systemImage: "scope")
+                            .labelStyle(.titleAndIcon)
+                            .foregroundStyle(draft?.focused == true ? Theme.coral : .secondary)
+                    }
+                }
+            }
+            ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.bold() }
+        }
         .onAppear {
             if draft == nil, let r = store.reminders.first(where: { $0.id == id }) {
                 draft = r
@@ -85,15 +101,20 @@ struct ReminderEditor: View {
                         if on { Task { await Alarms.shared.requestPermission() } }
                     }
                     Toggle(isOn: r.nag) {
-                        Label("Keep reminding until done", systemImage: "bell.badge")
+                        Label("Nudge me until it's done", systemImage: "bell.and.waves.left.and.right")
+                    }
+                    .onChange(of: r.wrappedValue.nag) { _, on in
+                        if on && !Nudge.choices.contains(r.wrappedValue.nagMinutes) { r.wrappedValue.nagMinutes = 60 }
                     }
                     if r.wrappedValue.nag {
-                        Picker("Every", selection: r.nagMinutes) {
-                            ForEach([5, 10, 15, 30, 60], id: \.self) { Text("\($0) min").tag($0) }
+                        Picker("How often", selection: r.nagMinutes) {
+                            ForEach(Array(Set(Nudge.choices + [r.wrappedValue.nagMinutes])).sorted(), id: \.self) {
+                                Text(Nudge.label($0)).tag($0)
+                            }
                         }
                     }
                 } footer: {
-                    Text(Alarms.shared.denied ? "Alarms are turned off for this app in iPhone Settings, so this is a regular notification." : "An alarm rings at the time, even on silent, until you tap Done or Snooze.")
+                    Text(Alarms.shared.denied ? "Alarms are turned off for this app in iPhone Settings, so this is a regular notification." : "An alarm rings at the time, even on silent, until you tap Done or Snooze. A nudge repeats it until you mark it done.")
                 }
 
                 Section("Early alerts") {
@@ -181,6 +202,7 @@ struct ReminderEditor: View {
         if d.nagMinutes != o.nagMinutes { f["nagMinutes"] = d.nagMinutes }
         if d.alerts.sorted() != o.alerts.sorted() { f["alerts"] = d.alerts.sorted(by: >) }
         if d.place != o.place { f["place"] = d.place?.json ?? NSNull() }
+        if d.focused != o.focused { f["focused"] = d.focused }
         if d.categoryId != o.categoryId { f["categoryId"] = d.categoryId ?? NSNull() }
         if d.isDone != o.isDone { f["completed"] = d.isDone }
         original = d

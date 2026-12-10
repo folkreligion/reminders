@@ -39,11 +39,21 @@ struct RemindersApp: App {
 
 struct RootView: View {
     @Environment(Store.self) private var store
+    @Bindable private var router = Router.shared
 
     var body: some View {
         Group {
             if store.signedIn { HomeView() } else { LoginView() }
         }
+        .fontDesign(.rounded)
+        .tint(Theme.tide)
+        // A reminder's details, from any screen or a notification.
+        .sheet(item: $router.editing) { t in
+            NavigationStack { ReminderEditor(id: t.id) }
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(item: $router.adding) { AddSheet(target: $0) }
         .task {
             if store.signedIn {
                 await Notifications.shared.requestPermission()

@@ -95,13 +95,13 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate, @unchecke
         // At its time, plus repeats: alarms every minute for a bit, nagging every N minutes.
         var times = [due]
         if r.alarm { times += [1, 2, 3, 5, 10].map { due.addingTimeInterval(Double($0) * 60) } }
-        if r.nag { times += (1...6).map { due.addingTimeInterval(Double($0 * r.nagMinutes) * 60) } }
+        if r.nag { times += Nudge.upcoming(due: due, every: r.nagMinutes, after: now, count: 8) }
         for (i, t) in times.enumerated() where t > now {
             let c = content(r, category: r.alarm ? "alarm" : "reminder")
             if r.expiresOn != nil {
                 c.body = "Expires \(expiryText(r)). Use it soon."
             } else {
-                c.body = i == 0 ? (firstLine(r.notes) ?? (r.alarm ? "Alarm" : "Due now")) : "Still not done. Tap to snooze or mark it done."
+                c.body = i == 0 ? (firstLine(r.notes) ?? (r.alarm ? "Alarm" : "Due now")) : "Nudge: still not done. Mark it done or snooze."
             }
             out.append(Planned(at: t, id: "\(r.id).\(i)", content: c))
         }

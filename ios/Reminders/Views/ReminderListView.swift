@@ -3,10 +3,9 @@ import SwiftUI
 struct ReminderListView: View {
     let filter: ListFilter
     @Environment(Store.self) private var store
-    @State private var text = ""
-    @State private var creator = ""
-    @State private var sectionId: String?
-    @FocusState private var typing: Bool
+    @Environment(Router.self) private var router
+    @State private var sort = SortPrefs()
+    @State private var editingCategory: CategoryEditTarget?
 
     private var category: Category? {
         if case .category(let id) = filter { return store.categories.first { $0.id == id } }
@@ -19,131 +18,199 @@ struct ReminderListView: View {
         case .upcoming: return "Upcoming"
         case .inbox: return "Inbox"
         case .all: return "All"
-        case .completed: return "Completed"
+        case .completed: return "Done"
+        case .focus: return "Focus"
+        case .alarms: return "Alarms"
+        case .places: return "Places"
+        case .day(let d): return d.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
         case .category: return category?.name ?? "Category"
         }
     }
 
+    /// Where new reminders typed on this screen go.
+    private var addTarget: AddTarget {
+        AddTarget(categoryId: category?.id, focused: filter == .focus)
+    }
+
     var body: some View {
-        let items = store.items(filter)
+        let items = filter == .completed ? store.items(filter) : sort.apply(store.items(filter)) { store.categories.label(for: $0) }
         List {
             if let category {
                 let sections = store.categories.sections(of: category.id)
-                rows(items.filter { $0.categoryId == category.id })
+                Section {
+                    rows(items.filter { $0.categoryId == category.id })
+                    InlineAdd(categoryId: category.id, placeholder: sections.isEmpty ? "Add a reminder" : "Add to \(category.name)")
+                }
                 ForEach(sections) { s in
-                    Section(s.name) { rows(items.filter { $0.categoryId == s.id }) }
+                    Section {
+                        rows(items.filter { $0.categoryId == s.id })
+                        InlineAdd(categoryId: s.id, placeholder: "Add to \(s.name)")
+                    } header: {
+                        HStack(spacing: 6) {
+                            CategoryMark(category: s, size: 13)
+                            Text(s.name).font(.system(.subheadline, design: .rounded, weight: .heavy)).foregroundStyle(.primary)
+                        }
+                        .textCase(nil)
+                    }
                 }
             } else {
-                rows(items)
-            }
-            if items.isEmpty {
-                Text(filter == .completed ? "Nothing completed yet." : "Nothing here.")
-                    .foregroundStyle(.secondary)
+                Section {
+                    if items.isEmpty { empty }
+                    rows(items)
+                    if filter != .completed { InlineAdd(target: addTarget, filter: filter) }
+                }
             }
         }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(Theme.page.ignoresSafeArea())
         .navigationTitle(title)
+        .toolbar {
+            if filter != .completed {
+                ToolbarItem(placement: .topBarTrailing) { sortMenu }
+            }
+            if let category {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button("Edit category", systemImage: "pencil") {
+                            editingCategory = CategoryEditTarget(categoryId: category.id, parentId: category.parentId)
+                        }
+                        if category.parentId == nil {
+                            Button("Add section", systemImage: "plus") {
+                                editingCategory = CategoryEditTarget(categoryId: nil, parentId: category.id)
+                            }
+                        }
+                    } label: { Image(systemName: "ellipsis.circle") }
+                }
+            }
+        }
         .refreshable { await store.load() }
-        .safeAreaInset(edge: .bottom) { if filter != .completed { quickAdd } }
+        .addButton(categoryId: addTarget.categoryId)
+        .sheet(item: $editingCategory) { CategoryEditor(target: $0) }
+        .onAppear { sort = SortPrefs.load(filter.key) }
+        .onChange(of: sort.order) { _, _ in sort.save(filter.key) }
+        .onChange(of: sort.triggeredFirst) { _, _ in sort.save(filter.key) }
+    }
+
+    private var empty: some View {
+        HStack {
+            Image(systemName: filter == .completed ? "checkmark.seal" : "water.waves")
+            Text(filter == .completed ? "Nothing finished yet." : "All clear here.")
+        }
+        .foregroundStyle(.secondary)
+    }
+
+    private var sortMenu: some View {
+        Menu {
+            Picker("Sort by", selection: $sort.order) {
+                ForEach(SortOrder.allCases) { o in Label(o.label, systemImage: o.icon).tag(o) }
+            }
+            Toggle(isOn: $sort.triggeredFirst) { Label("Due now at the top", systemImage: "bell.badge") }
+        } label: {
+            Image(systemName: "arrow.up.arrow.down.circle")
+        }
+        .accessibilityLabel("Sort")
     }
 
     @ViewBuilder
     private func rows(_ list: [Reminder]) -> some View {
         ForEach(list) { r in
-            NavigationLink(value: r.id) { ReminderRow(reminder: r, showCategory: category == nil) }
-                .swipeActions(edge: .trailing) {
+            ReminderRow(reminder: r, showCategory: category == nil)
+                .contentShape(Rectangle())
+                .onTapGesture { router.editing = EditTarget(id: r.id) }
+                // Swipe right: done. Swipe left: delete.
+                .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                    Button { Task { await store.complete(r, !r.isDone) } } label: {
+                        Label(r.isDone ? "Not done" : "Done", systemImage: r.isDone ? "arrow.uturn.backward" : "checkmark")
+                    }
+                    .tint(Theme.kelp)
+                }
+                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                     Button(role: .destructive) { Task { await store.delete(r) } } label: { Label("Delete", systemImage: "trash") }
                     if !r.isDone {
-                        Menu {
-                            snoozeButton(r, "10 minutes", Date().addingTimeInterval(600))
-                            snoozeButton(r, "1 hour", Date().addingTimeInterval(3600))
-                            snoozeButton(r, "Tonight", Calendar.current.date(bySettingHour: 19, minute: 0, second: 0, of: Date())!)
-                            snoozeButton(r, "Tomorrow morning", tomorrowMorning)
-                        } label: { Label("Snooze", systemImage: "moon.zzz") }
-                        .tint(.orange)
+                        Button { Task { await store.snooze(r, until: Date().addingTimeInterval(3600)) } } label: {
+                            Label("1 hour", systemImage: "moon.zzz")
+                        }
+                        .tint(Theme.amber)
                     }
                 }
-                .swipeActions(edge: .leading) {
-                    Button { Task { await store.complete(r, !r.isDone) } } label: {
-                        Label(r.isDone ? "Not done" : "Done", systemImage: "checkmark")
-                    }
-                    .tint(.green)
-                }
+                .contextMenu { RowMenu(r: r) }
         }
     }
+}
 
-    private var tomorrowMorning: Date {
-        let t = Calendar.current.date(byAdding: .day, value: 1, to: Date())!
-        let (h, m) = Alerts.parseHHMM(store.me?.allDayTime ?? "09:00") ?? (9, 0)
-        return Calendar.current.date(bySettingHour: h, minute: m, second: 0, of: t)!
-    }
+/// Long-press menu on a reminder.
+struct RowMenu: View {
+    let r: Reminder
+    @Environment(Store.self) private var store
 
-    private func snoozeButton(_ r: Reminder, _ label: String, _ until: Date) -> some View {
-        Button(label) { Task { await store.snooze(r, until: until) } }
-    }
-
-    private var quickAdd: some View {
-        let media = MediaKind(category)
-        let sections = category.map { store.categories.sections(of: $0.id) } ?? []
-        return VStack(spacing: 8) {
-            if typing && !sections.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack {
-                        chip(category?.name ?? "", selected: sectionId == nil) { sectionId = nil }
-                        ForEach(sections) { s in chip(s.name, selected: sectionId == s.id) { sectionId = s.id } }
-                    }
+    var body: some View {
+        Button(r.isDone ? "Not done" : "Mark done", systemImage: "checkmark") { Task { await store.complete(r, !r.isDone) } }
+        Button(r.focused ? "Remove from Focus" : "Add to Focus", systemImage: r.focused ? "scope" : "scope") {
+            Task { await store.update(r.id, ["focused": !r.focused]) }
+        }
+        if !r.isDone {
+            Menu("Snooze", systemImage: "moon.zzz") {
+                Button("10 minutes") { snooze(600) }
+                Button("1 hour") { snooze(3600) }
+                Button("3 hours") { snooze(3 * 3600) }
+                Button("Tomorrow morning") {
+                    let t = Calendar.current.date(byAdding: .day, value: 1, to: Date())!
+                    let (h, m) = Alerts.parseHHMM(store.me?.allDayTime ?? "09:00") ?? (9, 0)
+                    Task { await store.snooze(r, until: Calendar.current.date(bySettingHour: h, minute: m, second: 0, of: t)!) }
                 }
             }
-            HStack {
-                TextField(placeholder, text: $text, axis: .vertical)
-                    .lineLimit(1...4)
-                    .focused($typing)
-                    .submitLabel(.done)
-                    .onSubmit(add)
-                Button(action: add) { Image(systemName: "arrow.up.circle.fill").font(.title2) }
-                    .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
-            }
-            if let media, typing || !text.isEmpty {
-                TextField(media.creatorLabel, text: $creator)
-                    .textInputAutocapitalization(.words)
-                    .focused($typing)
-            }
         }
-        .padding(12)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
-        .padding(.horizontal)
-        .padding(.bottom, 6)
+        Button("Delete", systemImage: "trash", role: .destructive) { Task { await store.delete(r) } }
     }
 
-    private var placeholder: String {
-        switch MediaKind(category) {
-        case .book: return "Add a book"
-        case .movie: return "Add a movie"
-        case .show: return "Add a show"
-        case nil: return "Add a reminder: “Call mom Friday 5pm”"
-        }
+    private func snooze(_ seconds: Double) {
+        Task { await store.snooze(r, until: Date().addingTimeInterval(seconds)) }
+    }
+}
+
+/// "+ Add a reminder" row at the bottom of a section: type and press return, then keep going.
+struct InlineAdd: View {
+    var target: AddTarget
+    var filter: ListFilter?
+    var placeholder = "Add a reminder"
+    @Environment(Store.self) private var store
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    init(categoryId: String?, placeholder: String) {
+        target = AddTarget(categoryId: categoryId)
+        self.placeholder = placeholder
     }
 
-    private func chip(_ name: String, selected: Bool, _ action: @escaping () -> Void) -> some View {
-        Button(name, action: action)
-            .font(.caption)
-            .padding(.horizontal, 10).padding(.vertical, 5)
-            .background(selected ? Color.accentColor.opacity(0.2) : Color.secondary.opacity(0.12), in: Capsule())
-            .buttonStyle(.plain)
+    init(target: AddTarget, filter: ListFilter) {
+        self.target = target
+        self.filter = filter
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "plus")
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(Theme.tide)
+                .frame(width: 24, height: 24)
+                .background(Theme.tide.opacity(0.12), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            TextField(placeholder, text: $text)
+                .focused($focused)
+                .submitLabel(.next)
+                .onSubmit(add)
+        }
     }
 
     private func add() {
-        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        var t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
-        let target = sectionId ?? category?.id
-        let by = creator
         text = ""
-        creator = ""
-        Task {
-            var typed = t
-            // Today's list: a reminder with no date of its own is for today.
-            if filter == .today && !t.lowercased().contains("today") { typed += " today" }
-            _ = await store.add(typed, categoryId: target, creator: by)
-        }
+        focused = true // stay ready for the next line
+        if case .today = filter, !t.lowercased().contains("today") { t += " today" }
+        if case .day(let d) = filter { t += " " + d.formatted(.dateTime.month(.wide).day().year()) }
+        let target = target
+        Task { await store.add(t, categoryId: target.categoryId, focused: target.focused) }
     }
 }
 
@@ -153,37 +220,63 @@ struct ReminderRow: View {
     @Environment(Store.self) private var store
 
     var body: some View {
+        let r = reminder
+        let hot = r.isTriggered
         HStack(alignment: .top, spacing: 12) {
             Button {
-                Task { await store.complete(reminder, !reminder.isDone) }
-            } label: {
-                Image(systemName: reminder.isDone ? "checkmark.circle.fill" : "circle")
-                    .font(.title3)
-                    .foregroundStyle(reminder.isDone ? .green : .secondary)
-            }
+                Task { await store.complete(r, !r.isDone) }
+            } label: { CheckBox(done: r.isDone, tint: hot ? Theme.coral : Theme.tide) }
             .buttonStyle(.plain)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(reminder.title)
-                    .strikethrough(reminder.isDone)
-                    .foregroundStyle(reminder.isDone ? .secondary : .primary)
+            .accessibilityLabel(r.isDone ? "Mark not done" : "Mark done")
+
+            VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    if let due = reminder.dueText {
-                        Text(due).foregroundStyle(reminder.isOverdue ? .red : .secondary)
-                    }
-                    if reminder.alarm { Image(systemName: "alarm").foregroundStyle(.orange) }
-                    if reminder.recurrence != nil { Image(systemName: "repeat") }
-                    if let p = reminder.place {
-                        Label(p.name, systemImage: p.arriving ? "location.fill" : "location.slash")
-                            .labelStyle(.titleAndIcon)
-                    }
-                    if let e = reminder.expiresOn { Text("Expires \(e)") }
-                    if showCategory, reminder.categoryId != nil {
-                        Text(store.categories.label(for: reminder.categoryId))
-                    }
+                    if r.focused && !r.isDone { Image(systemName: "scope").foregroundStyle(Theme.coral).font(.caption.weight(.bold)) }
+                    Text(r.title)
+                        .font(.system(.body, design: .rounded, weight: hot ? .semibold : .regular))
+                        .strikethrough(r.isDone)
+                        .foregroundStyle(r.isDone ? .secondary : .primary)
                 }
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                meta
+            }
+            Spacer(minLength: 0)
+            if hot {
+                Text("Due").font(.caption2.weight(.bold)).foregroundStyle(.white)
+                    .padding(.horizontal, 7).padding(.vertical, 3)
+                    .background(Theme.coral, in: Capsule())
             }
         }
+        .padding(.vertical, 2)
+        .listRowBackground(
+            HStack(spacing: 0) {
+                if hot { Theme.coral.frame(width: 4) }
+                Theme.card
+            }
+        )
+    }
+
+    private var meta: some View {
+        let r = reminder
+        return HStack(spacing: 8) {
+            if let due = r.dueText {
+                Label(due, systemImage: r.allDay ? "calendar" : "clock")
+                    .foregroundStyle(r.isTriggered ? Theme.coral : .secondary)
+            }
+            if r.alarm { Image(systemName: "alarm.fill").foregroundStyle(Color(hex: "#7c3aed")) }
+            if r.nag { Image(systemName: "bell.and.waves.left.and.right").foregroundStyle(Theme.amber) }
+            if r.recurrence != nil { Image(systemName: "repeat") }
+            if let p = r.place { Label(p.name, systemImage: "mappin").lineLimit(1) }
+            if let e = r.expiresOn { Text("Expires \(e)") }
+            if showCategory, r.categoryId != nil {
+                let c = store.categories.first { $0.id == r.categoryId }
+                HStack(spacing: 2) {
+                    CategoryMark(category: c, size: 10)
+                    Text(store.categories.label(for: r.categoryId)).lineLimit(1)
+                }
+            }
+        }
+        .labelStyle(.titleAndIcon)
+        .font(.caption)
+        .foregroundStyle(.secondary)
     }
 }
