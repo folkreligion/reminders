@@ -26,7 +26,9 @@ final class Store {
     func signIn(email: String, password: String, newAccount: Bool) async throws {
         var body: [String: Any] = ["email": email, "password": password]
         if newAccount { body["timezone"] = TimeZone.current.identifier }
+        API.token = nil
         let res = try await API.get(TokenResult.self, newAccount ? "/api/auth/signup" : "/api/auth/login", method: "POST", body: body)
+        guard !res.token.isEmpty else { throw API.Failure.server("Sign-in didn't complete. Try again.") }
         API.token = res.token
         signedIn = true
         await load()

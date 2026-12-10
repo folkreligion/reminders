@@ -19,9 +19,19 @@ struct API: Sendable {
         }
     }
 
+    /// Kept in memory too, so a Keychain hiccup can't sign you out mid-session.
+    nonisolated(unsafe) private static var cachedToken: String?
+
     static var token: String? {
-        get { Keychain.read("session") }
-        set { if let newValue { Keychain.write("session", newValue) } else { Keychain.delete("session") } }
+        get {
+            if let cachedToken { return cachedToken }
+            cachedToken = Keychain.read("session")
+            return cachedToken
+        }
+        set {
+            cachedToken = newValue
+            if let newValue { Keychain.write("session", newValue) } else { Keychain.delete("session") }
+        }
     }
 
     static let decoder: JSONDecoder = {
@@ -54,6 +64,7 @@ struct API: Sendable {
         var req = URLRequest(url: baseURL.appending(path: path))
         req.httpMethod = method
         req.setValue("ios", forHTTPHeaderField: "x-client")
+        let sentToken = token != nil
         if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         if let body {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -67,9 +78,10 @@ struct API: Sendable {
             throw Failure.offline
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        if status == 401 { throw Failure.signedOut }
+        let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String
+        // A 401 while signing in is a wrong password, not an expired sign-in.
+        if status == 401 && sentToken { throw Failure.signedOut }
         guard (200..<300).contains(status) else {
-            let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String
             throw Failure.server(msg ?? "Something went wrong (\(status))")
         }
         return data
@@ -93,7 +105,8 @@ enum Keychain {
             kSecValueData as String: Data(value.utf8),
             kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
         ]
-        SecItemAdd(q as CFDictionary, nil)
+        let status = SecItemAdd(q as CFDictionary, nil)
+        if status != errSecSuccess { print("Keychain write failed: \(status)") }
     }
 
     static func read(_ key: String) -> String? {
