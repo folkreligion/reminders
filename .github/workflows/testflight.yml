@@ -55,7 +55,10 @@ jobs:
           echo "key lines: $(wc -l < "$RUNNER_TEMP/keys/AuthKey.p8"), body chars: ${#body}"
           if echo "$body" | base64 -D > /dev/null 2>&1; then echo "base64 ok"; else echo "::error::ASC_KEY_P8 isn't valid base64. Re-copy the whole .p8 file."; exit 1; fi
           openssl pkey -in "$RUNNER_TEMP/keys/AuthKey.p8" -noout && echo "key reads ok"
-      - name: Archive (signed)
+      # Built with a stand-in signature (entitlements included); the upload step
+      # below re-signs it with Apple's cloud-managed distribution certificate,
+      # so no signing key ever has to live on GitHub's Macs.
+      - name: Archive
         env:
           KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ISSUER: ${{ secrets.ASC_ISSUER_ID }}
@@ -64,9 +67,7 @@ jobs:
           xcodebuild archive -project ios/Reminders.xcodeproj -scheme Reminders \
             -configuration Release -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/Anchor.xcarchive" \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey.p8" \
-            -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER" \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- AD_HOC_CODE_SIGNING_ALLOWED=YES PROVISIONING_PROFILE_SPECIFIER= \
             CURRENT_PROJECT_VERSION=${{ github.run_number }} 2>&1 | tee archive.log | grep -E "error:|ARCHIVE (SUCCEEDED|FAILED)" || true
           grep -q "ARCHIVE SUCCEEDED" archive.log
       - name: Upload to App Store Connect
