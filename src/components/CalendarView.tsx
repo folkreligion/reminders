@@ -22,10 +22,16 @@ export function CalendarView({
   reminders,
   categories,
   renderList,
+  onPickDay,
+  compact = false,
 }: {
   reminders: ReminderDTO[];
   categories: CategoryDTO[];
-  renderList: (items: ReminderDTO[], projected: Entry[]) => React.ReactNode;
+  renderList?: (items: ReminderDTO[], projected: Entry[], day: Date) => React.ReactNode;
+  /** Tapping a day calls this instead of showing its list below. */
+  onPickDay?: (d: Date) => void;
+  /** Dots only (the home page). */
+  compact?: boolean;
 }) {
   const [month, setMonth] = useState(() => startOfMonth(new Date()));
   const [selected, setSelected] = useState(() => new Date());
@@ -61,7 +67,7 @@ export function CalendarView({
   return (
     <div>
       <div className="mb-3 flex items-center justify-between">
-        <h2 className="text-lg font-semibold">{format(month, "MMMM yyyy")}</h2>
+        <h2 className={compact ? "text-base font-bold" : "text-lg font-semibold"}>{format(month, "MMMM yyyy")}</h2>
         <div className="flex items-center gap-1">
           <button aria-label="Previous month" onClick={() => setMonth((m) => addMonths(m, -1))} className="rounded-lg p-1.5 hover:bg-black/5 dark:hover:bg-white/10"><ChevronLeft /></button>
           <button
@@ -88,25 +94,25 @@ export function CalendarView({
           return (
             <button
               key={d.toISOString()}
-              onClick={() => setSelected(d)}
-              className={`flex min-h-14 flex-col items-stretch border-b border-r border-black/5 p-1 text-left align-top md:min-h-24 dark:border-white/5 ${
+              onClick={() => (onPickDay ? onPickDay(d) : setSelected(d))}
+              className={`flex flex-col items-stretch border-b border-r border-black/5 p-1 text-left align-top dark:border-white/5 ${compact ? "min-h-11" : "min-h-14 md:min-h-24"} ${
                 isSameMonth(d, month) ? "" : "bg-black/[0.02] text-neutral-400 dark:bg-white/[0.02]"
-              } ${isSel ? "bg-blue-50 dark:bg-blue-950/40" : ""}`}
+              } ${isSel && !onPickDay ? "bg-teal-50 dark:bg-teal-950/40" : ""}`}
             >
               <span
                 className={`mx-auto grid h-6 w-6 place-items-center rounded-full text-xs md:mx-0 ${
-                  isToday(d) ? "bg-blue-600 font-semibold text-white" : ""
+                  isToday(d) ? "bg-teal-600 font-semibold text-white" : ""
                 }`}
               >
                 {format(d, "d")}
               </span>
               {/* phone: dots, desktop: titles */}
-              <span className="mt-1 flex flex-wrap justify-center gap-0.5 md:hidden">
+              <span className={`mt-1 flex flex-wrap justify-center gap-0.5 ${compact ? "" : "md:hidden"}`}>
                 {items.slice(0, 4).map((e, i) => (
                   <span key={i} className={`h-1.5 w-1.5 rounded-full ${e.projected || e.r.completedAt ? "opacity-40" : ""}`} style={{ background: color(e.r) }} />
                 ))}
               </span>
-              <span className="mt-1 hidden space-y-0.5 md:block">
+              <span className={`mt-1 hidden space-y-0.5 ${compact ? "" : "md:block"}`}>
                 {items.slice(0, 3).map((e, i) => (
                   <span
                     key={i}
@@ -122,10 +128,15 @@ export function CalendarView({
           );
         })}
       </div>
-      <h3 className="mb-1 mt-5 text-sm font-semibold text-neutral-500">{format(selected, "EEEE, MMMM d")}</h3>
-      {renderList(
-        sel.filter((e) => !e.projected).map((e) => e.r),
-        sel.filter((e) => e.projected),
+      {renderList && (
+        <>
+          <h3 className="mb-1 mt-5 text-sm font-semibold text-neutral-500">{format(selected, "EEEE, MMMM d")}</h3>
+          {renderList(
+            sel.filter((e) => !e.projected).map((e) => e.r),
+            sel.filter((e) => e.projected),
+            selected,
+          )}
+        </>
       )}
     </div>
   );

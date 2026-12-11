@@ -112,7 +112,7 @@ export function QuickAdd({
 
   return (
     <form onSubmit={submit} className="w-full">
-      <div className="flex items-center gap-2 rounded-2xl border border-black/10 bg-white px-3 py-2 shadow-sm focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-500/20 dark:border-white/10 dark:bg-neutral-900">
+      <div className="flex items-center gap-2 rounded-2xl border border-black/10 bg-white px-3 py-2 shadow-sm focus-within:border-teal-500 focus-within:ring-2 focus-within:ring-teal-500/20 dark:border-white/10 dark:bg-neutral-900">
         <input
           ref={input}
           value={text}
@@ -140,7 +140,7 @@ export function QuickAdd({
         <button
           type="submit"
           disabled={!text.trim() || busy}
-          className="rounded-xl bg-blue-600 px-3.5 py-1.5 text-sm font-medium text-white transition disabled:opacity-30"
+          className="rounded-xl bg-teal-600 px-3.5 py-1.5 text-sm font-medium text-white transition disabled:opacity-30"
         >
           Add
         </button>
@@ -153,7 +153,7 @@ export function QuickAdd({
           aria-label={`${creatorLabel} of the new item`}
           enterKeyHint="done"
           autoComplete="off"
-          className="mt-2 w-full rounded-xl border border-black/10 bg-white px-3 py-2 text-[16px] outline-none placeholder:text-neutral-400 focus:border-blue-500 dark:border-white/10 dark:bg-neutral-900"
+          className="mt-2 w-full rounded-xl border border-black/10 bg-white px-3 py-2 text-[16px] outline-none placeholder:text-neutral-400 focus:border-teal-500 dark:border-white/10 dark:bg-neutral-900"
         />
       )}
       {choices.length > 0 && !photoStatus && (

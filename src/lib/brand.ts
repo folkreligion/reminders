@@ -1,1 +1,1 @@
-export const APP_NAME = "Reminders";
+export const APP_NAME = "Anchor";

@@ -9,6 +9,7 @@ import { BellIcon, FolderIcon, MailIcon, RepeatIcon, SnoozeIcon, TrashIcon } fro
 import { PhotoPanel, PhotoThumb } from "./Photos";
 import { nudgeLabel, WhenSection } from "./WhenSection";
 import { CatIcon } from "./CatIcon";
+import { Modal } from "./Modal";
 import { ExpiryBadge, KitchenFields } from "./Kitchen";
 import { STORAGE_ICON, STORAGE_LABEL } from "@/lib/kitchen";
 import { catLabel, treeOrder } from "@/lib/category-tree";
@@ -44,7 +45,7 @@ export function ReminderRow(props: Props) {
   const canSnooze =
     !done && !!r.dueAt && (overdue || hasActiveTimer(r) || (!r.allDay && +new Date(r.dueAt) - Date.now() < 60 * 60_000));
 
-  // Swipe right = done, swipe left = move (touch only, so desktop clicks stay simple).
+  // Swipe right = done, swipe left = delete (touch only, so desktop clicks stay simple).
   const onPointerDown = (e: React.PointerEvent) => {
     if (e.pointerType !== "touch" || open) return;
     start.current = { x: e.clientX, y: e.clientY, active: false };
@@ -63,7 +64,7 @@ export function ReminderRow(props: Props) {
   const onPointerUp = () => {
     if (start.current?.active) {
       if (dx > SWIPE) onPatch({ completed: !done });
-      else if (dx < -SWIPE) setPicking(true);
+      else if (dx < -SWIPE) props.onDelete();
     }
     start.current = null;
     setDx(0);
@@ -73,9 +74,9 @@ export function ReminderRow(props: Props) {
     <li className="relative">
       {dx !== 0 && (
         <div className="absolute inset-0 flex items-center justify-between rounded-xl px-4 text-sm font-medium text-white">
-          <span className={`absolute inset-0 rounded-xl ${dx > 0 ? "bg-green-600" : "bg-blue-600"}`} />
-          <span className="relative">{dx > 0 ? (done ? "Not done" : "Done") : ""}</span>
-          <span className="relative">{dx < 0 ? "Move" : ""}</span>
+          <span className={`absolute inset-0 rounded-xl ${dx > 0 ? "bg-teal-600" : "bg-[#e4572e]"}`} />
+          <span className="relative">{dx > 0 ? (done ? "Not done" : "✓ Done") : ""}</span>
+          <span className="relative">{dx < 0 ? "Delete" : ""}</span>
         </div>
       )}
       <div
@@ -84,16 +85,15 @@ export function ReminderRow(props: Props) {
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
         style={{ transform: dx ? `translateX(${dx}px)` : undefined, touchAction: "pan-y" }}
-        className={`relative rounded-xl bg-white transition-shadow dark:bg-neutral-950 ${
-          open ? "my-2 shadow-lg ring-1 ring-black/5 dark:ring-white/10" : ""
-        } ${dx ? "" : "transition-transform"}`}
+        className={`relative rounded-xl bg-white dark:bg-[#13233a] ${dx ? "" : "transition-transform"}`}
       >
-        <div className="group flex items-start gap-3 px-2 py-2">
+        {overdue && <span className="absolute inset-y-1.5 left-0 w-1 rounded-full bg-[#e4572e]" aria-hidden />}
+        <div className="group flex items-start gap-3 px-2.5 py-2">
           <button
             onClick={() => onPatch({ completed: !done })}
             aria-label={done ? "Mark not done" : "Mark done"}
-            className={`mt-0.5 grid h-[22px] w-[22px] shrink-0 place-items-center rounded-full border-2 transition ${
-              done ? "border-blue-600 bg-blue-600 text-white" : "border-neutral-300 hover:border-blue-500 dark:border-neutral-600"
+            className={`mt-0.5 grid h-[22px] w-[22px] shrink-0 place-items-center rounded-[7px] border-2 transition ${
+              done ? "border-teal-600 bg-teal-600 text-white" : "border-neutral-300 hover:border-teal-500 dark:border-neutral-600"
             }`}
           >
             {done && (
@@ -103,7 +103,10 @@ export function ReminderRow(props: Props) {
             )}
           </button>
           <button className="min-w-0 flex-1 text-left" onClick={() => onOpen(!open)}>
-            <div className={`text-[15px] leading-snug ${done ? "text-neutral-400 line-through" : ""}`}>{r.title}</div>
+            <div className={`text-[15px] leading-snug ${done ? "text-neutral-400 line-through" : ""}`}>
+              {r.title}
+              {overdue && <span className="ml-2 rounded-full bg-[#e4572e] px-1.5 py-px align-middle text-[10px] font-bold uppercase tracking-wide text-white">Due</span>}
+            </div>
             <Meta r={r} cat={showCategory ? cat : null} catName={cat ? catLabel(cat, categories) : ""} overdue={overdue} />
           </button>
           {!!r.photos?.length && !open && (
@@ -162,7 +165,24 @@ export function ReminderRow(props: Props) {
             )}
           </div>
         </div>
-        {open && <Editor {...props} />}
+        {open && (
+          <Modal
+            title={r.title}
+            onClose={() => onOpen(false)}
+            actions={
+              <button
+                onClick={() => onPatch({ focused: !r.focused })}
+                aria-pressed={r.focused}
+                title={r.focused ? "Remove from Focus" : "Mark as focus"}
+                className={`rounded-full px-2 py-1 text-lg leading-none ${r.focused ? "text-amber-500" : "text-neutral-400 hover:text-amber-500"}`}
+              >
+                {r.focused ? "★" : "☆"}
+              </button>
+            }
+          >
+            <Editor {...props} />
+          </Modal>
+        )}
       </div>
     </li>
   );
@@ -224,7 +244,7 @@ function soonLabel(r: ReminderDTO): string | null {
 const CREATOR_LABEL = { book: "Author", movie: "Director", show: "Created by" } as const;
 
 
-function Editor({ r, categories, onPatch, onDelete, onOpen, onPhotosChange }: Props) {
+function Editor({ r, categories, onPatch, onDelete, onPhotosChange }: Props) {
   const category = categories.find((c) => c.id === r.categoryId);
   // Books, movies and shows: the details line and links at the top of the
   // notes get their own boxes (Author / Director); the notes box keeps the rest.
@@ -275,14 +295,10 @@ function Editor({ r, categories, onPatch, onDelete, onOpen, onPhotosChange }: Pr
   };
 
   const field = "rounded-lg border border-black/10 bg-transparent px-2 py-1.5 text-sm dark:border-white/15";
-  // Lists (books, movies) and the Kitchen keep the date, alerts and repeat
-  // controls behind a toggle.
   const kind = category?.kind ?? "normal";
-  const [more, setMore] = useState(kind === "list" && !!r.dueAt);
-  const showSchedule = kind === "normal" || more;
 
   return (
-    <div className="space-y-3 border-t border-black/5 px-3 pb-3 pt-3 dark:border-white/10">
+    <div className="space-y-3 p-4">
       {mediaKind && <span className="-mb-1.5 block px-1 text-xs font-medium text-neutral-500">Title</span>}
       <input
         value={title}
@@ -318,20 +334,9 @@ function Editor({ r, categories, onPatch, onDelete, onOpen, onPhotosChange }: Pr
 
       {kind === "kitchen" && <KitchenFields r={r} onPatch={onPatch} field={field} />}
 
-      {kind !== "normal" && (
-        <button
-          onClick={() => setMore((m) => !m)}
-          aria-expanded={more}
-          className="inline-flex items-center gap-1 text-sm font-medium text-blue-600"
-        >
-          <span className={`inline-block transition-transform ${more ? "rotate-90" : ""}`}>›</span>
-          {kind === "kitchen" ? "More options" : r.dueAt ? "Date & time" : "Add a date or time"}
-        </button>
-      )}
+      <WhenSection r={r} onPatch={onPatch} field={field} />
 
-      {showSchedule && <WhenSection r={r} onPatch={onPatch} field={field} />}
-
-      {r.place && (
+      {r.place ? (
         <div className="flex items-center gap-2 text-sm">
           <span>
             📍 {r.place.on === "arrive" ? "When I arrive at" : "When I leave"} <b>{r.place.name}</b>
@@ -341,6 +346,8 @@ function Editor({ r, categories, onPatch, onDelete, onOpen, onPhotosChange }: Pr
             Remove
           </button>
         </div>
+      ) : (
+        <p className="text-xs text-neutral-500">📍 To be reminded at a place, open this reminder in the iPhone app.</p>
       )}
 
       <div className="flex flex-wrap items-center gap-2">
@@ -371,9 +378,6 @@ function Editor({ r, categories, onPatch, onDelete, onOpen, onPhotosChange }: Pr
           className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-sm text-red-600 hover:bg-red-50 dark:hover:bg-red-950"
         >
           <TrashIcon width={14} height={14} /> Delete
-        </button>
-        <button onClick={() => onOpen(false)} className="rounded-lg px-3 py-1 text-sm font-medium text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950">
-          Close
         </button>
       </div>
     </div>

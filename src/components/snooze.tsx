@@ -49,9 +49,9 @@ export function TimerBadge({ r }: { r: ReminderDTO }) {
     <span className="inline-flex items-center gap-1.5 font-medium tabular-nums">
       {left > 0 ? (
         <>
-          <span className="text-blue-600 dark:text-blue-400">⏱ {formatCountdown(left)}</span>
+          <span className="text-teal-600 dark:text-teal-400">⏱ {formatCountdown(left)}</span>
           <span className="h-1 w-14 overflow-hidden rounded-full bg-black/10 dark:bg-white/15">
-            <span className="block h-full rounded-full bg-blue-600" style={{ width: `${pct}%` }} />
+            <span className="block h-full rounded-full bg-teal-600" style={{ width: `${pct}%` }} />
           </span>
         </>
       ) : (

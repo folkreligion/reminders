@@ -51,7 +51,7 @@ export function WhenSection({ r, onPatch, field }: { r: ReminderDTO; onPatch: (p
         {due && r.allDay && (
           <p className="-mt-1 text-xs text-neutral-500">
             All-day reminders go off at {clockLabel(allDayTime)}.{" "}
-            <a href="/settings#all-day" className="font-medium text-blue-600">Change</a>
+            <a href="/settings#all-day" className="font-medium text-teal-600">Change</a>
           </p>
         )}
         <div className="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-2">
@@ -194,7 +194,7 @@ function Alerts({ r, onPatch, field }: { r: ReminderDTO; onPatch: (p: Patch) => 
           <select
             value=""
             onChange={(e) => (e.target.value === "custom" ? setCustom(true) : e.target.value && add(Number(e.target.value)))}
-            className={`${field} text-blue-600`}
+            className={`${field} text-teal-600`}
             aria-label="Add an alert"
           >
             <option value="">+ Add an alert before…</option>

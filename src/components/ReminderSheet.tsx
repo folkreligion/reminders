@@ -33,7 +33,7 @@ export function ReminderSheet({
 
         {!r.completedAt && (
           <>
-            <button onClick={onDone} className="mt-5 w-full rounded-2xl bg-blue-600 py-3 text-base font-semibold text-white">
+            <button onClick={onDone} className="mt-5 w-full rounded-2xl bg-teal-600 py-3 text-base font-semibold text-white">
               Mark done
             </button>
             <p className="mb-2 mt-5 text-xs font-semibold uppercase tracking-wide text-neutral-400">Snooze</p>

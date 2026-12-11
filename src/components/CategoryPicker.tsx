@@ -51,7 +51,7 @@ export function CategoryPicker({
       <p className="px-3 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-neutral-400">Move to</p>
       {current !== null && (
         <Item onClick={() => onPick(null)}>
-          <InboxIcon width={14} height={14} className="text-blue-600" /> Inbox
+          <InboxIcon width={14} height={14} className="text-teal-600" /> Inbox
         </Item>
       )}
       <div className="max-h-72 overflow-y-auto">

@@ -27,7 +27,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
   }
 
   const field =
-    "w-full rounded-xl border border-black/10 bg-transparent px-3 py-2.5 text-[16px] outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:border-white/15";
+    "w-full rounded-xl border border-black/10 bg-transparent px-3 py-2.5 text-[16px] outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-500/20 dark:border-white/15";
 
   return (
     <main className="grid min-h-dvh place-items-center px-6">
@@ -48,14 +48,14 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
           required
         />
         {error && <p className="text-sm text-red-600">{error}</p>}
-        <button disabled={busy} className="w-full rounded-xl bg-blue-600 py-2.5 font-medium text-white disabled:opacity-50">
+        <button disabled={busy} className="w-full rounded-xl bg-teal-600 py-2.5 font-medium text-white disabled:opacity-50">
           {busy ? "…" : mode === "login" ? "Sign in" : "Create account"}
         </button>
         <p className="text-center text-sm text-neutral-500">
           {mode === "login" ? (
-            <>New here? <Link className="text-blue-600" href="/signup">Create an account</Link></>
+            <>New here? <Link className="text-teal-600" href="/signup">Create an account</Link></>
           ) : (
-            <>Have an account? <Link className="text-blue-600" href="/login">Sign in</Link></>
+            <>Have an account? <Link className="text-teal-600" href="/login">Sign in</Link></>
           )}
         </p>
       </form>

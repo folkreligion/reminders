@@ -47,7 +47,7 @@ export function LinkButtons({ notes, dark = false }: { notes: string; dark?: boo
           target="_blank"
           rel="noopener noreferrer"
           className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-sm font-medium ${
-            dark ? "bg-white/15 text-white" : "bg-blue-50 text-blue-700 hover:bg-blue-100 dark:bg-blue-950 dark:text-blue-300"
+            dark ? "bg-white/15 text-white" : "bg-teal-50 text-teal-700 hover:bg-teal-100 dark:bg-teal-950 dark:text-teal-300"
           }`}
         >
           {l.label} <span aria-hidden>↗</span>
@@ -176,7 +176,7 @@ export function PhotoPanel({
           />
         </label>
         {photos.length > 0 && !status && findMatches && (
-          <button onClick={findFromPhotos} className="rounded-lg px-2.5 py-1 text-sm font-medium text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950">
+          <button onClick={findFromPhotos} className="rounded-lg px-2.5 py-1 text-sm font-medium text-teal-600 hover:bg-teal-50 dark:hover:bg-teal-950">
             Find book or movie
           </button>
         )}
@@ -218,7 +218,7 @@ export function PhotoPanel({
                         <button
                           key={k}
                           onClick={() => pick(s)}
-                          className="rounded-lg bg-blue-50 px-2.5 py-1 text-sm font-medium text-blue-700 hover:bg-blue-100 dark:bg-blue-950 dark:text-blue-300"
+                          className="rounded-lg bg-teal-50 px-2.5 py-1 text-sm font-medium text-teal-700 hover:bg-teal-100 dark:bg-teal-950 dark:text-teal-300"
                         >
                           {k === "book" ? "It’s a book · Goodreads" : "It’s a movie · IMDb"}
                         </button>

@@ -1,8 +1,7 @@
 "use client";
-import { IconPicker } from "./CatIcon";
+import { ColorPicker, IconPicker } from "./CatIcon";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { PALETTE_CLIENT } from "./palette";
 import type { CategoryDTO } from "@/lib/types";
 import { treeOrder } from "@/lib/category-tree";
 import { api } from "./api";
@@ -37,7 +36,7 @@ export default function Settings() {
 
   return (
     <main className="mx-auto max-w-2xl px-4 pb-24 pt-[max(1rem,env(safe-area-inset-top))] md:pt-10">
-      <Link href="/" className="-ml-1 inline-flex items-center gap-1 text-sm text-blue-600">
+      <Link href="/" className="-ml-1 inline-flex items-center gap-1 text-sm text-teal-600">
         <ChevronLeft width={16} height={16} /> Back
       </Link>
       <h1 className="mb-6 mt-2 text-3xl font-bold tracking-tight">Settings</h1>
@@ -140,7 +139,7 @@ function Copy({ value }: { value: string }) {
     <div className="flex items-center gap-2">
       <code className="min-w-0 flex-1 truncate rounded-lg bg-black/5 px-2 py-1.5 text-xs dark:bg-white/10">{value}</code>
       <button
-        className="shrink-0 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white"
+        className="shrink-0 rounded-lg bg-teal-600 px-3 py-1.5 text-xs font-medium text-white"
         onClick={async () => {
           await navigator.clipboard.writeText(value);
           setDone(true);
@@ -163,7 +162,7 @@ function Capture({ me, onRotate }: { me: Me; onRotate: () => void }) {
         </p>
         <Copy value={me.captureUrl} />
         <details className="mt-2 text-neutral-600 dark:text-neutral-400">
-          <summary className="cursor-pointer font-medium text-blue-600">How to set up the Shortcut</summary>
+          <summary className="cursor-pointer font-medium text-teal-600">How to set up the Shortcut</summary>
           <ol className="ml-5 mt-2 list-decimal space-y-1.5">
             <li>Copy the link above. Open the <b>Shortcuts</b> app and tap <b>+</b>.</li>
             <li>Add the action <b>Dictate Text</b> (or <b>Ask for Input</b> if you’d rather type).</li>
@@ -189,7 +188,7 @@ function Capture({ me, onRotate }: { me: Me; onRotate: () => void }) {
           category you choose, with the screenshot attached. Uses the same link as above.
         </p>
         <details className="mt-2 text-neutral-600 dark:text-neutral-400">
-          <summary className="cursor-pointer font-medium text-blue-600">How to set up the share Shortcut</summary>
+          <summary className="cursor-pointer font-medium text-teal-600">How to set up the share Shortcut</summary>
           <ol className="ml-5 mt-2 list-decimal space-y-1.5">
             <li>
               In <b>Shortcuts</b>, tap <b>+</b>. Tap the <b>ⓘ</b> (or the name at the top) and turn on <b>Show in Share Sheet</b>.
@@ -310,7 +309,7 @@ function Notifications({ vapidKey }: { vapidKey: string | null }) {
         <div className="flex flex-wrap items-center gap-3">
           <span>{state === "on" ? "On for this device." : "Off for this device."}</span>
           {state === "off" ? (
-            <button onClick={enable} className="rounded-lg bg-blue-600 px-3 py-1.5 font-medium text-white">Turn on</button>
+            <button onClick={enable} className="rounded-lg bg-teal-600 px-3 py-1.5 font-medium text-white">Turn on</button>
           ) : (
             <>
               <button onClick={test} className="rounded-lg bg-black/5 px-3 py-1.5 font-medium dark:bg-white/10">Send a test</button>
@@ -358,7 +357,7 @@ function ChangePassword() {
         <button
           type="submit"
           disabled={pw.length < 8}
-          className="rounded-lg bg-blue-600 px-3 py-1.5 font-medium text-white disabled:opacity-30"
+          className="rounded-lg bg-teal-600 px-3 py-1.5 font-medium text-white disabled:opacity-30"
         >
           Save
         </button>
@@ -404,7 +403,7 @@ function AllDayTime({ initial }: { initial: string }) {
         <button
           onClick={() => save(time)}
           disabled={time === saved}
-          className="rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-30"
+          className="rounded-lg bg-teal-600 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-30"
         >
           Save
         </button>
@@ -478,22 +477,12 @@ function Categories({ cats, setCats }: { cats: CategoryDTO[]; setCats: (c: Categ
         return (
           <div key={c.id} className={`flex flex-wrap items-center gap-x-2 gap-y-1 ${depth ? "border-l-2 border-black/10 pl-4 dark:border-white/15" : ""}`}>
             <IconPicker c={c} onPick={(icon) => update(c, { icon })} />
-            <select
-              aria-label="Color"
-              value={c.color}
-              onChange={(e) => update(c, { color: e.target.value })}
-              className="h-6 w-6 cursor-pointer appearance-none rounded-full border-0 text-transparent"
-              style={{ background: c.color }}
-            >
-              {PALETTE_CLIENT.map((p) => (
-                <option key={p} value={p} style={{ background: p }}>{p}</option>
-              ))}
-            </select>
+            <ColorPicker label={`Color for ${c.name}`} value={c.color} onPick={(color) => update(c, { color })} />
             <input
               defaultValue={c.name}
               onBlur={(e) => e.target.value.trim() && e.target.value !== c.name && update(c, { name: e.target.value.trim() })}
               aria-label="Name"
-              className="min-w-0 flex-1 rounded-lg border border-transparent bg-transparent px-2 py-1 text-sm hover:border-black/10 focus:border-blue-500 focus:outline-none dark:hover:border-white/15"
+              className="min-w-0 flex-1 rounded-lg border border-transparent bg-transparent px-2 py-1 text-sm hover:border-black/10 focus:border-teal-500 focus:outline-none dark:hover:border-white/15"
             />
             <button aria-label="Move up" onClick={() => move(c, -1)} className="px-1 text-neutral-400 hover:text-neutral-700">↑</button>
             <button aria-label="Move down" onClick={() => move(c, 1)} className="px-1 text-neutral-400 hover:text-neutral-700">↓</button>
@@ -538,7 +527,7 @@ function Categories({ cats, setCats }: { cats: CategoryDTO[]; setCats: (c: Categ
                 </select>
               )}
               {!depth && (
-                <button onClick={() => addSection(c)} className="rounded-lg px-1.5 py-1 text-xs font-medium text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950">
+                <button onClick={() => addSection(c)} className="rounded-lg px-1.5 py-1 text-xs font-medium text-teal-600 hover:bg-teal-50 dark:hover:bg-teal-950">
                   + Section
                 </button>
               )}
