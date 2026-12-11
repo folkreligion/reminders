@@ -88,6 +88,7 @@ final class Store {
                 _ = await Places.shared.requestPermission()
             }
             Notifications.shared.schedule(open, allDayTime: me?.allDayTime ?? "09:00", alarmsOnPhone: Alarms.shared.authorized)
+            await Morning.schedule(open, prefs: prefs)
             await Alarms.shared.sync(open)
         }
     }

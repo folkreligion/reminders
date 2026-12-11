@@ -137,6 +137,24 @@ struct Prefs: Codable, Sendable, Equatable {
     var nudgeMinutes: Int?
     var alarmSound: String?
     var leftoverDays: Int?
+    var morning: MorningPrefs?
+}
+
+/// The morning summary: on or off, when, and where the weather is for.
+struct MorningPrefs: Codable, Sendable, Equatable {
+    var on: Bool
+    var time: String
+    var lat: Double?
+    var lng: Double?
+    var place: String?
+
+    var json: [String: Any] {
+        var d: [String: Any] = ["on": on, "time": time]
+        if let lat { d["lat"] = lat }
+        if let lng { d["lng"] = lng }
+        if let place { d["place"] = place }
+        return d
+    }
 }
 
 struct Me: Codable, Sendable {

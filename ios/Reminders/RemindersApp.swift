@@ -54,6 +54,7 @@ struct RootView: View {
                 .presentationDragIndicator(.visible)
         }
         .sheet(item: $router.adding) { AddSheet(target: $0) }
+        .sheet(isPresented: $router.summary) { SummaryView() }
         .task {
             if store.signedIn {
                 await Notifications.shared.requestPermission()

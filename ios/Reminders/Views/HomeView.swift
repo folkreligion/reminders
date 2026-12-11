@@ -62,6 +62,14 @@ struct HomeView: View {
                     .foregroundStyle(.secondary)
             }
             Spacer()
+            Button { Router.shared.summary = true } label: {
+                Label("Summary", systemImage: "sun.max.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .background(Theme.amber.opacity(0.18), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.orange)
         }
         .padding(.top, 4)
     }

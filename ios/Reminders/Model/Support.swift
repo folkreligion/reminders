@@ -8,6 +8,8 @@ final class Router {
     static let shared = Router()
     var editing: EditTarget?
     var adding: AddTarget?
+    /// The morning summary sheet.
+    var summary = false
     /// Kept for notification taps.
     var openReminderId: String? {
         get { editing?.id }

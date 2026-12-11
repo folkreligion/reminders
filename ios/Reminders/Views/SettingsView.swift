@@ -92,6 +92,8 @@ struct SettingsView: View {
                 Text("When on, anything with a time keeps reminding you until you check it off. You can still turn it off per reminder. Shared with the website.")
             }
 
+            MorningSection()
+
             Section {
                 Picker("Remind me after", selection: Binding(
                     get: { store.prefs.leftoverDays ?? 4 },
@@ -166,6 +168,81 @@ struct SettingsView: View {
             Button("Cancel", role: .cancel) { deleteText = "" }
         } message: {
             Text("All your reminders, categories and photos are erased. This can't be undone. Type “delete” to confirm.")
+        }
+    }
+}
+
+/// Settings: the morning summary's time and the city for its weather.
+struct MorningSection: View {
+    @Environment(Store.self) private var store
+    @State private var city = ""
+    struct City: Hashable { var place: String; var lat: Double; var lng: Double }
+    @State private var found: [City] = []
+    @State private var locating = false
+
+    private var m: MorningPrefs { store.prefs.morning ?? MorningPrefs(on: false, time: "07:30") }
+
+    private func save(_ change: (inout MorningPrefs) -> Void) {
+        var next = m
+        change(&next)
+        let json = next.json
+        Task { await store.savePrefs(["morning": json]) { $0.morning = next }; store.reschedule() }
+    }
+
+    var body: some View {
+        Section {
+            Toggle("Morning summary", isOn: Binding(get: { m.on }, set: { v in save { $0.on = v } }))
+            DatePicker("At", selection: Binding(
+                get: {
+                    let (h, mm) = Alerts.parseHHMM(m.time) ?? (7, 30)
+                    return Calendar.current.date(bySettingHour: h, minute: mm, second: 0, of: Date()) ?? Date()
+                },
+                set: { d in
+                    let c = Calendar.current.dateComponents([.hour, .minute], from: d)
+                    let t = String(format: "%02d:%02d", c.hour ?? 7, c.minute ?? 30)
+                    if t != m.time { save { $0.time = t } }
+                }
+            ), displayedComponents: .hourAndMinute)
+            LabeledContent("Weather for", value: m.place ?? (m.lat != nil ? "Your location" : "Not set"))
+            HStack {
+                TextField("City, e.g. Austin", text: $city)
+                    .onSubmit { Task { await search() } }
+                Button("Find") { Task { await search() } }.buttonStyle(.borderless)
+            }
+            ForEach(found, id: \.place) { c in
+                Button(c.place) {
+                    save { $0.lat = c.lat; $0.lng = c.lng; $0.place = c.place }
+                    found = []
+                    city = ""
+                }
+            }
+            Button(locating ? "Finding you…" : "Use my location", systemImage: "location") {
+                locating = true
+                Task {
+                    if let here = await Places.shared.here() {
+                        save { $0.lat = (here.lat * 100).rounded() / 100; $0.lng = (here.lng * 100).rounded() / 100; $0.place = here.address ?? here.name }
+                    }
+                    locating = false
+                }
+            }
+            .disabled(locating)
+        } header: {
+            Text("Morning summary")
+        } footer: {
+            Text("Every morning: what went off and isn't done, focus tasks, today's all-day reminders and the weather. Shared with the website.")
+        }
+    }
+
+    private func search() async {
+        let q = city.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty, var c = URLComponents(string: "https://geocoding-api.open-meteo.com/v1/search") else { return }
+        c.queryItems = [.init(name: "name", value: q), .init(name: "count", value: "5")]
+        struct Hit: Decodable { var name: String; var admin1: String?; var country_code: String?; var latitude: Double; var longitude: Double }
+        struct Res: Decodable { var results: [Hit]? }
+        guard let url = c.url, let (data, _) = try? await URLSession.shared.data(from: url),
+              let res = try? JSONDecoder().decode(Res.self, from: data) else { return }
+        found = (res.results ?? []).map { h in
+            City(place: [h.name, h.admin1, h.country_code].compactMap { $0 }.joined(separator: ", "), lat: h.latitude, lng: h.longitude)
         }
     }
 }

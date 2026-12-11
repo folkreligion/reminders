@@ -64,7 +64,7 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate, @unchecke
         // Places come first: iOS watches at most 20 of them per app.
         let places = Places.canWatch ? reminders.filter { !$0.isDone && $0.place != nil }.prefix(Places.limit) : []
         plans.sort { $0.at < $1.at }
-        let chosen = plans.prefix(limit - places.count)
+        let chosen = plans.prefix(limit - places.count - 1) // one kept for the morning summary
         center.removeAllPendingNotificationRequests()
         for r in places { center.add(placeRequest(r, r.place!)) }
         for p in chosen {
@@ -163,6 +163,10 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate, @unchecke
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let info = response.notification.request.content.userInfo
+        if info["summary"] as? Bool == true {
+            await MainActor.run { Router.shared.summary = true }
+            return
+        }
         guard let id = info["reminderId"] as? String else { return }
         let alarm = info["alarm"] as? Bool ?? false
         switch response.actionIdentifier {
