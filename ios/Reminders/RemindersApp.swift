@@ -55,6 +55,17 @@ struct RootView: View {
         }
         .sheet(item: $router.adding) { AddSheet(target: $0) }
         .sheet(isPresented: $router.summary) { SummaryView() }
+        .sheet(item: $router.group) { GroupView(ids: $0.ids) }
+        .onChange(of: router.dueAnchor) { _, a in
+            guard let a else { return }
+            router.dueAnchor = nil
+            let ids = store.sameTime(a.id)
+            if ids.count > 1 {
+                if router.group == nil { router.editing = nil; router.group = GroupTarget(ids: ids) }
+            } else if a.tapped {
+                router.editing = EditTarget(id: a.id)
+            }
+        }
         .task {
             if store.signedIn {
                 await Notifications.shared.requestPermission()

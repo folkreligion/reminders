@@ -10,6 +10,11 @@ final class Router {
     var adding: AddTarget?
     /// The morning summary sheet.
     var summary = false
+    /// A reminder that just went off (tapped, or arrived while the app is open):
+    /// if others share its time, they're shown together.
+    var dueAnchor: DueAnchor?
+    /// Several reminders due together.
+    var group: GroupTarget?
     /// Kept for notification taps.
     var openReminderId: String? {
         get { editing?.id }
@@ -18,6 +23,10 @@ final class Router {
 }
 
 struct EditTarget: Identifiable, Hashable { var id: String }
+
+struct DueAnchor: Hashable { var id: String; var tapped: Bool }
+
+struct GroupTarget: Identifiable, Hashable { var ids: [String]; var id: String { ids.joined(separator: ",") } }
 
 struct AddTarget: Identifiable, Hashable {
     var categoryId: String?

@@ -135,6 +135,17 @@ final class Store {
         toast = "Added \(n) to \(groc?.name ?? "Inbox")"
     }
 
+    /// Open reminders due within a minute of this one (it included), not alarms.
+    func sameTime(_ id: String) -> [String] {
+        guard let r = reminders.first(where: { $0.id == id }), let due = r.dueAt else { return [id] }
+        let now = Date()
+        let group = reminders.filter { x in
+            guard !x.isDone, x.parentId == nil, !x.alarm, let d = x.dueAt else { return false }
+            return abs(d.timeIntervalSince(due)) < 60 && d <= max(now, due)
+        }.map(\.id)
+        return group.contains(id) ? group : [id] + group
+    }
+
     /// In Places to Go (or one of its sections).
     func isPlaces(_ categoryId: String?) -> Bool {
         guard let c = categories.first(where: { $0.id == categoryId }) else { return false }

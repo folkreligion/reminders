@@ -158,7 +158,12 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate, @unchecke
     // MARK: Showing and buttons
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        [.banner, .sound, .list]
+        let info = notification.request.content.userInfo
+        // A reminder going off while the app is open: if others share its time, list them together.
+        if let id = info["reminderId"] as? String, info["alertAt"] == nil {
+            await MainActor.run { Router.shared.dueAnchor = DueAnchor(id: id, tapped: false) }
+        }
+        return [.banner, .sound, .list]
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
@@ -183,7 +188,7 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate, @unchecke
                 _ = try? await API.send("/api/reminders/\(id)", method: "PATCH", body: ["snoozeUntil": API.iso(until)])
             }
         default:
-            await MainActor.run { Router.shared.openReminderId = id }
+            await MainActor.run { Router.shared.dueAnchor = DueAnchor(id: id, tapped: true) }
         }
         await MainActor.run { NotificationCenter.default.post(name: .remindersChanged, object: nil) }
     }
