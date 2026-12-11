@@ -95,6 +95,30 @@ struct SettingsView: View {
             MorningSection()
 
             Section {
+                ForEach(AlarmSounds.all, id: \.key) { s in
+                    HStack {
+                        Button {
+                            Task { await store.savePrefs(["alarmSound": s.key]) { $0.alarmSound = s.key } ; store.reschedule() }
+                            AlarmSounds.preview(s.key)
+                        } label: {
+                            HStack {
+                                Text(s.label).foregroundStyle(.primary)
+                                Spacer()
+                                if (store.prefs.alarmSound ?? "classic") == s.key { Image(systemName: "checkmark").foregroundStyle(Theme.tide) }
+                            }
+                        }
+                        Button { AlarmSounds.preview(s.key) } label: { Image(systemName: "play.circle") }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel("Play \(s.label)")
+                    }
+                }
+            } header: {
+                Text("Alarm sound")
+            } footer: {
+                Text("Used for alarms on this iPhone and on the website.")
+            }
+
+            Section {
                 Picker("Remind me after", selection: Binding(
                     get: { store.prefs.leftoverDays ?? 4 },
                     set: { v in Task { await store.savePrefs(["leftoverDays": v]) { $0.leftoverDays = v } } }

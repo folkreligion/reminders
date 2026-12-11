@@ -81,6 +81,7 @@ final class Store {
 
     func reschedule() {
         let open = reminders.filter { !$0.isDone }
+        AlarmSounds.current = prefs.alarmSound ?? "classic"
         Task {
             // Ask for alarm permission the first time a reminder needs one.
             if open.contains(where: \.alarm) && Alarms.shared.undecided { await Alarms.shared.requestPermission() }

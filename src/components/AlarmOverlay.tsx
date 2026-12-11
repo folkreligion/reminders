@@ -4,19 +4,33 @@ import { addMinutes, format } from "date-fns";
 import type { ReminderDTO } from "@/lib/types";
 import { leadText, ringingAlert } from "@/lib/alerts";
 import { useNow } from "./snooze";
+import { usePrefs } from "./prefs";
+import { soundUrl } from "@/lib/sounds";
 
 // One shared <audio> element. Phones only let a page make sound after the
 // person has tapped it, so we "prime" this element on the first tap; after
 // that it can start ringing by itself while the app is open.
 let audio: HTMLAudioElement | null = null;
 let ringing = false;
+let soundSrc = soundUrl("classic");
 function alarmAudio() {
   if (!audio) {
-    audio = new Audio("/alarm.wav");
+    audio = new Audio(soundSrc);
     audio.loop = true;
     audio.preload = "auto";
   }
   return audio;
+}
+
+/** Switch the alarm sound (Settings › Alarms), keeping the primed element. */
+function useAlarmSound() {
+  const prefs = usePrefs();
+  useEffect(() => {
+    const src = soundUrl(prefs.alarmSound);
+    if (src === soundSrc) return;
+    soundSrc = src;
+    if (audio && !ringing) audio.src = src;
+  }, [prefs.alarmSound]);
 }
 
 function useUnlockAudio() {
@@ -92,6 +106,7 @@ export function AlarmOverlay({
   onSnoozeEarly: (r: ReminderDTO, at: number, until: Date) => void;
 }) {
   useUnlockAudio();
+  useAlarmSound();
   const watching = reminders.some((r) => r.alarm && r.dueAt && !r.completedAt);
   const now = useNow(watching);
   const ringingList = reminders

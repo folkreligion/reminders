@@ -132,7 +132,7 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate, @unchecke
     private func content(_ r: Reminder, category: String) -> UNMutableNotificationContent {
         let c = UNMutableNotificationContent()
         c.title = r.alarm ? "⏰ \(r.title)" : r.title
-        c.sound = .default
+        c.sound = r.alarm ? UNNotificationSound(named: UNNotificationSoundName(AlarmSounds.file(AlarmSounds.current))) : .default
         c.categoryIdentifier = category
         c.interruptionLevel = r.alarm ? .timeSensitive : .active
         c.threadIdentifier = r.id

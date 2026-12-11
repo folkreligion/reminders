@@ -1,5 +1,6 @@
 "use client";
 import { MorningSettings } from "./Morning";
+import { ALARM_SOUNDS, soundUrl } from "@/lib/sounds";
 import { ColorPicker, IconPicker } from "./CatIcon";
 import { SortableList } from "./Sortable";
 import { NUDGE_CHOICES, nudgeLabel } from "./WhenSection";
@@ -431,9 +432,39 @@ function AllDayTime({ initial }: { initial: string }) {
   );
 }
 
+function AlarmSound() {
+  const prefs = usePrefs();
+  const current = prefs.alarmSound ?? "classic";
+  const [playing, setPlaying] = useState<HTMLAudioElement | null>(null);
+  const preview = (key: string) => {
+    playing?.pause();
+    const a = new Audio(soundUrl(key));
+    a.play().catch(() => {});
+    setPlaying(a);
+    setTimeout(() => a.pause(), 4000);
+  };
+  return (
+    <div className="mb-3 text-sm">
+      <div className="mb-1.5 font-medium text-neutral-800 dark:text-neutral-200">Alarm sound</div>
+      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+        {ALARM_SOUNDS.map((s) => (
+          <div key={s.key} className={`flex items-center rounded-lg ring-1 ${current === s.key ? "bg-teal-50 ring-teal-500 dark:bg-teal-950" : "ring-black/10 dark:ring-white/15"}`}>
+            <button className="min-w-0 flex-1 px-2.5 py-2 text-left" onClick={() => { savePrefs({ alarmSound: s.key }); preview(s.key); }} aria-pressed={current === s.key}>
+              {current === s.key ? "✓ " : ""}{s.label}
+            </button>
+            <button className="px-2 py-2 text-teal-700 dark:text-teal-300" onClick={() => preview(s.key)} aria-label={`Play ${s.label}`}>▶</button>
+          </div>
+        ))}
+      </div>
+      <p className="mt-1 text-xs text-neutral-500">Used on this website and the iPhone app.</p>
+    </div>
+  );
+}
+
 function AlarmInfo() {
   return (
     <div className="space-y-2 text-sm text-neutral-600 dark:text-neutral-400">
+      <AlarmSound />
       <p>
         Turn on <b>Ring as alarm</b> in a reminder’s Alerts, or type <code>alarm</code> / <code>!alarm</code> when adding it. An
         alarm plays a loud sound with a full-screen <b>Stop</b> / <b>Snooze</b> screen, for its own time and for any earlier

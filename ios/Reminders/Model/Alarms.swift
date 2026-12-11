@@ -1,3 +1,4 @@
+import ActivityKit
 import AlarmKit
 import AppIntents
 import CryptoKit
@@ -97,7 +98,8 @@ final class Alarms {
             schedule: .fixed(at),
             attributes: attributes,
             stopIntent: AlarmStopIntent(reminderId: r.id, alertAt: alertAt ?? 0),
-            secondaryIntent: AlarmSnoozeIntent(reminderId: r.id, alertAt: alertAt ?? 0, title: r.title)
+            secondaryIntent: AlarmSnoozeIntent(reminderId: r.id, alertAt: alertAt ?? 0, title: r.title),
+            sound: .named(AlarmSounds.file(AlarmSounds.current))
         )
         _ = try? await manager.schedule(id: id, configuration: config)
     }
