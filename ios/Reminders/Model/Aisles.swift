@@ -33,3 +33,20 @@ enum Aisles {
         return all.first { $0.key == b.key } ?? other
     }
 }
+
+extension Aisles {
+    /// Ingredient lines from a recipe's notes: bullets and numbering dropped,
+    /// links and headings ("Ingredients:") skipped. Same rules as the website.
+    static func ingredientLines(_ notes: String) -> [String] {
+        var out: [String] = []
+        for raw in notes.components(separatedBy: "\n") {
+            var l = raw.replacingOccurrences(of: #"^\s*(?:[-*•·▢□☐]|\d+[.)])\s+"#, with: "", options: .regularExpression)
+            l = l.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+            if l.isEmpty || l.count > 80 { continue }
+            if l.range(of: "https?://", options: [.regularExpression, .caseInsensitive]) != nil { continue }
+            if l.hasSuffix(":") || l.range(of: #"^(ingredients|directions|instructions|method|steps|notes?)\b"#, options: [.regularExpression, .caseInsensitive]) != nil { continue }
+            if !out.contains(l) { out.append(l) }
+        }
+        return out
+    }
+}

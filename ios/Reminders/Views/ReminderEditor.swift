@@ -67,6 +67,10 @@ struct ReminderEditor: View {
                 }
             }
 
+            if store.categories.first(where: { $0.id == r.wrappedValue.categoryId })?.kind == "recipes" {
+                RecipeGroceriesSection(notes: r.wrappedValue.notes)
+            }
+
             if store.isPlaces(r.wrappedValue.categoryId) || r.wrappedValue.spot != nil {
                 SpotSection(r: r)
             }
@@ -389,6 +393,40 @@ struct SpotSection: View {
             Text("Place")
         } footer: {
             Text("Directions open in Google Maps.")
+        }
+    }
+}
+
+/// Recipes: tick the ingredients you need and add them to Groceries.
+struct RecipeGroceriesSection: View {
+    let notes: String
+    @Environment(Store.self) private var store
+    @State private var off: Set<String> = []
+    @State private var busy = false
+
+    var body: some View {
+        let lines = Aisles.ingredientLines(notes)
+        Section {
+            if lines.isEmpty {
+                Text("Put the ingredients in the notes, one per line, to add them to Groceries.").foregroundStyle(.secondary)
+            } else {
+                ForEach(lines, id: \.self) { l in
+                    Button {
+                        if off.contains(l) { off.remove(l) } else { off.insert(l) }
+                    } label: {
+                        Label(l, systemImage: off.contains(l) ? "circle" : "checkmark.circle.fill")
+                            .foregroundStyle(.primary)
+                    }
+                }
+                let picked = lines.filter { !off.contains($0) }
+                Button(busy ? "Adding…" : "Add \(picked.count) to Groceries", systemImage: "basket") {
+                    busy = true
+                    Task { await store.addToGroceries(picked); busy = false }
+                }
+                .disabled(picked.isEmpty || busy)
+            }
+        } header: {
+            Text("Ingredients")
         }
     }
 }

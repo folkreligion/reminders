@@ -12,6 +12,7 @@ import { CatIcon } from "./CatIcon";
 import { Modal } from "./Modal";
 import { ExpiryBadge, KitchenFields } from "./Kitchen";
 import { directionsUrl, SpotField } from "./Places";
+import { ingredientLines } from "@/lib/aisles";
 import { STORAGE_ICON, STORAGE_LABEL } from "@/lib/kitchen";
 import { catLabel, treeOrder } from "@/lib/category-tree";
 import { hasActiveTimer, SnoozeMenu, TimerBadge } from "./snooze";
@@ -33,6 +34,8 @@ type Props = {
   onAddStep?: (title: string) => void;
   onPatchStep?: (id: string, patch: Patch) => void;
   onDeleteStep?: (id: string) => void;
+  /** Recipes: put ingredient lines on the grocery list. */
+  onAddToGroceries?: (items: string[]) => Promise<void>;
   /** Drag handle, when the list is in "my order". */
   handle?: React.ReactNode;
 };
@@ -120,7 +123,7 @@ export function ReminderRow(props: Props) {
               {r.title}
               {overdue && <span className="ml-2 rounded-full bg-[#e4572e] px-1.5 py-px align-middle text-[10px] font-bold uppercase tracking-wide text-white">Due</span>}
             </div>
-            <Meta r={r} cat={showCategory ? cat : null} catName={cat ? catLabel(cat, categories) : ""} overdue={overdue} />
+            <Meta r={r} kind={cat?.kind} cat={showCategory ? cat : null} catName={cat ? catLabel(cat, categories) : ""} overdue={overdue} />
             {steps.length > 0 && (
               <div className="mt-0.5 text-xs font-medium text-teal-700 dark:text-teal-400">
                 ☑ {stepsDone}/{steps.length} steps
@@ -206,8 +209,8 @@ export function ReminderRow(props: Props) {
   );
 }
 
-function Meta({ r, cat, catName, overdue }: { r: ReminderDTO; cat: CategoryDTO | null; catName: string; overdue: boolean }) {
-  if (!r.dueAt && !r.expiresOn && !cat && !r.nag && !r.alarm && !r.place && !r.spot && !r.focused && r.source !== "email" && !r.notes) return null;
+function Meta({ r, kind, cat, catName, overdue }: { r: ReminderDTO; kind?: string; cat: CategoryDTO | null; catName: string; overdue: boolean }) {
+  if (!r.dueAt && !r.expiresOn && !cat && !r.nag && !r.alarm && !r.place && !r.spot && !r.url && !r.focused && r.source !== "email" && !r.notes) return null;
   return (
     <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-neutral-500">
       {r.expiresOn && !r.completedAt ? (
@@ -229,9 +232,9 @@ function Meta({ r, cat, catName, overdue }: { r: ReminderDTO; cat: CategoryDTO |
           📍 Directions
         </a>
       )}
-      {r.url && (cat?.kind === "places" || r.spot) && (
+      {r.url && (kind === "places" || kind === "recipes" || r.spot) && (
         <a href={r.url} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="font-medium text-teal-700 hover:underline dark:text-teal-300">
-          🌐 Website
+          {kind === "recipes" ? "🔗 Recipe" : "🌐 Website"}
         </a>
       )}
       {r.storage && cat && (
@@ -364,6 +367,7 @@ function Editor(props: Props) {
       <PhotoPanel r={r} onPatch={onPatch} onPhotosChange={onPhotosChange} findMatches={kind !== "kitchen"} />
 
       {kind === "kitchen" && <KitchenFields r={r} onPatch={onPatch} field={field} />}
+      {kind === "recipes" && props.onAddToGroceries && <RecipeGroceries notes={notes} onAdd={props.onAddToGroceries} />}
       {(kind === "places" || r.spot) && <SpotField r={r} onPatch={onPatch} field={field} near={null} />}
 
       <WhenSection r={r} onPatch={onPatch} field={field} />
@@ -454,6 +458,46 @@ function Steps({ steps = [], onAddStep, onPatchStep, onDeleteStep }: Props) {
           className="min-w-0 flex-1 bg-transparent text-[16px] focus:outline-none md:text-sm"
         />
       </form>
+    </div>
+  );
+}
+
+/** Recipes: tick the ingredients you need and add them to Groceries. */
+function RecipeGroceries({ notes, onAdd }: { notes: string; onAdd: (items: string[]) => Promise<void> }) {
+  const lines = ingredientLines(notes);
+  const [off, setOff] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+  if (!lines.length)
+    return <p className="rounded-lg bg-black/5 px-3 py-2 text-xs text-neutral-500 dark:bg-white/5">Put the ingredients in the notes, one per line, to add them to Groceries.</p>;
+  const picked = lines.filter((l) => !off.has(l));
+  return (
+    <div className="rounded-xl bg-black/[0.03] p-3 text-sm dark:bg-white/5">
+      <div className="mb-1.5 text-xs font-bold uppercase tracking-wide text-neutral-500">Ingredients</div>
+      <ul className="space-y-1">
+        {lines.map((l) => (
+          <li key={l}>
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                className="h-4 w-4 accent-teal-600"
+                checked={!off.has(l)}
+                onChange={() => setOff((s) => { const n = new Set(s); if (n.has(l)) n.delete(l); else n.add(l); return n; })}
+              />
+              {l}
+            </label>
+          </li>
+        ))}
+      </ul>
+      <button
+        disabled={!picked.length || busy}
+        onClick={async () => {
+          setBusy(true);
+          await onAdd(picked).finally(() => setBusy(false));
+        }}
+        className="mt-2 rounded-lg bg-teal-600 px-3 py-1.5 font-medium text-white disabled:opacity-50"
+      >
+        {busy ? "Adding…" : `Add ${picked.length} to Groceries`}
+      </button>
     </div>
   );
 }

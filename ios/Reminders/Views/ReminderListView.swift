@@ -426,8 +426,9 @@ struct ReminderRow: View {
                 Button { openURL(u) } label: { Label("Directions", systemImage: "arrow.triangle.turn.up.right.diamond.fill") }
                     .buttonStyle(.borderless).foregroundStyle(Theme.tide)
             }
-            if r.spot != nil, let s = r.url, let u = URL(string: s) {
-                Button { openURL(u) } label: { Label("Website", systemImage: "globe") }
+            let isRecipe = store.categories.first { $0.id == r.categoryId }?.kind == "recipes"
+            if r.spot != nil || isRecipe, let s = r.url, let u = URL(string: s) {
+                Button { openURL(u) } label: { Label(isRecipe ? "Recipe" : "Website", systemImage: isRecipe ? "link" : "globe") }
                     .buttonStyle(.borderless).foregroundStyle(Theme.tide)
             }
             if let e = r.expiresOn { Text("Expires \(e)") }

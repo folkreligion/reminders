@@ -28,3 +28,9 @@ test("groceries land in the right aisle", () => {
   ];
   for (const [item, aisle] of cases) assert.equal(aisleOf(item).key, aisle, item);
 });
+
+test("ingredient lines from a recipe's notes", async () => {
+  const { ingredientLines } = await import("./aisles");
+  const notes = "https://example.com/chili\n\nIngredients:\n- 1 lb ground beef\n• 1 onion\n2. 2 cans kidney beans\n\n- 1 onion";
+  assert.deepEqual(ingredientLines(notes), ["1 lb ground beef", "1 onion", "2 cans kidney beans"]);
+});

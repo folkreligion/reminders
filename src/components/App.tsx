@@ -190,6 +190,22 @@ export default function App() {
     await create(text, categoryId, { creator: extra.creator });
   }
 
+  /** A recipe's ingredients onto the grocery list. */
+  async function addToGroceries(items: string[]) {
+    const groc = categories.find((c) => c.kind === "groceries" && !c.parentId);
+    const made: ReminderDTO[] = [];
+    for (const t of items) {
+      // Plain text: no #tags or dates read from an ingredient like "1 can (15 oz)".
+      const r = await api.add(t.replace(/#/g, ""), groc?.id ?? null, { title: t }).catch(() => null);
+      if (r) made.push(r);
+    }
+    setReminders((rs) => [...rs, ...made]);
+    setToast({
+      msg: `Added ${made.length} to ${groc?.name ?? "Inbox"}`,
+      ...(groc ? { action: { label: "Show", run: () => setView({ kind: "category", id: groc.id }) } } : {}),
+    });
+  }
+
   /** Places to Go: find a new place on the map (and its website). */
   async function locate(r: ReminderDTO) {
     const [hit] = await findSpots(r.title, centerOf(reminders)).catch(() => []);
@@ -403,6 +419,7 @@ export default function App() {
     onAddStep: (title: string) => void create(title, r.categoryId, { parentId: r.id }).catch(() => {}),
     onPatchStep: (id: string, p: Patch) => patch(id, p),
     onDeleteStep: (id: string) => remove(id),
+    onAddToGroceries: addToGroceries,
   });
   const reorderReminders = (ids: string[]) => {
     const pos = new Map(ids.map((id, i) => [id, i]));

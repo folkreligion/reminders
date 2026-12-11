@@ -120,6 +120,20 @@ final class Store {
         }
     }
 
+    /// A recipe's ingredients onto the grocery list.
+    func addToGroceries(_ items: [String]) async {
+        let groc = categories.first { $0.kind == "groceries" && $0.parentId == nil }
+        var n = 0
+        for t in items {
+            let body: [String: Any] = ["text": t.replacingOccurrences(of: "#", with: ""), "title": t, "categoryId": groc?.id ?? NSNull()]
+            if let r = try? await API.get(Reminder.self, "/api/reminders", method: "POST", body: body) {
+                reminders.append(r)
+                n += 1
+            }
+        }
+        toast = "Added \(n) to \(groc?.name ?? "Inbox")"
+    }
+
     /// In Places to Go (or one of its sections).
     func isPlaces(_ categoryId: String?) -> Bool {
         guard let c = categories.first(where: { $0.id == categoryId }) else { return false }

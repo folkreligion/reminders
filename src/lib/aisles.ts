@@ -30,3 +30,22 @@ export function aisleOf(title: string): Aisle {
   }
   return (best && AISLES.find((a) => a.key === best.key)) || OTHER_AISLE;
 }
+
+/**
+ * Ingredient lines from a recipe's notes, ready for the grocery list:
+ * bullets and numbering dropped, links and headings ("Ingredients:") skipped.
+ */
+export function ingredientLines(notes: string): string[] {
+  const out: string[] = [];
+  for (const raw of notes.split("\n")) {
+    const l = raw
+      .replace(/^\s*(?:[-*•·▢□☐]|\d+[.)])\s+/, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!l || l.length > 80) continue;
+    if (/https?:\/\//i.test(l)) continue;
+    if (/:$/.test(l) || /^(ingredients|directions|instructions|method|steps|notes?)\b/i.test(l)) continue;
+    if (!out.includes(l)) out.push(l);
+  }
+  return out;
+}
