@@ -183,3 +183,14 @@ test("media kind from list names; typed author or director", async () => {
     notes: "Movie · Ryan Coogler\nIMDb: https://www.imdb.com/find/?q=Sinners",
   });
 });
+
+test("row links: the reminder's website first, then links in its notes", async () => {
+  const { rowLinks, notesPreview } = await import("./lookup");
+  const notes = "Movie · Denis Villeneuve · 2021\nIMDb: https://www.imdb.com/title/tt1160419/\nhttps://en.wikipedia.org/wiki/Dune_(2021_film)";
+  assert.deepEqual(
+    rowLinks({ url: "https://dunemovie.com", notes }).map((l) => l.label),
+    ["Website", "IMDb", "Wikipedia"],
+  );
+  assert.equal(rowLinks({ url: "https://cooking.example.com/tikka", notes: "" }, "recipes")[0].label, "Recipe");
+  assert.equal(notesPreview("IMDb: https://imdb.com/x\nSee with Sam"), "See with Sam");
+});

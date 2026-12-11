@@ -24,6 +24,18 @@ struct WebLink: Codable, Hashable, Sendable, Identifiable {
         return out
     }
 
+    /// The links shown on a reminder's row: its own website ("Recipe" in
+    /// Recipes), then every link in its notes (IMDb, Wikipedia, Amazon…).
+    static func forRow(url: String?, notes: String, kind: String?) -> [WebLink] {
+        var out: [WebLink] = []
+        if let u = url, !u.isEmpty {
+            let named = siteName(u)
+            out.append(WebLink(label: kind == "recipes" ? "Recipe" : named.contains(".") ? "Website" : named, url: u))
+        }
+        for l in inNotes(notes) where !out.contains(where: { $0.url == l.url }) { out.append(l) }
+        return Array(out.prefix(6))
+    }
+
     static func siteName(_ url: String) -> String {
         guard var host = URL(string: url)?.host() else { return "Link" }
         if host.hasPrefix("www.") { host.removeFirst(4) }

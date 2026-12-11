@@ -329,6 +329,25 @@ export function linksInNotes(notes: string): Link[] {
   return out;
 }
 
+/**
+ * The links to show on a reminder's row: its own website (named "Recipe" in
+ * Recipes) and then every link in its notes (IMDb, Wikipedia, Amazon…).
+ */
+export function rowLinks(r: { url: string | null; notes: string }, kind?: string | null): Link[] {
+  const out: Link[] = [];
+  if (r.url) {
+    const named = linkLabel(r.url);
+    out.push({ label: kind === "recipes" ? "Recipe" : named.includes(".") ? "Website" : named, url: r.url });
+  }
+  for (const l of linksInNotes(r.notes)) if (!out.some((o) => o.url === l.url)) out.push(l);
+  return out.slice(0, 6);
+}
+
+/** The first line of notes that isn't just a link, for a row's preview. */
+export function notesPreview(notes: string): string {
+  return notes.split("\n").map((l) => l.trim()).find((l) => l && !/^(?:[\w ]{1,30}: )?https?:\/\/\S+$/.test(l)) ?? "";
+}
+
 /** One-line summary for a reminder's notes, e.g. "Book · Andy Weir · 2021". */
 export function describeSuggestion(s: Pick<Suggestion, "kind" | "creator" | "year">) {
   return [KIND_LABEL[s.kind], s.creator, s.year].filter(Boolean).join(" · ");

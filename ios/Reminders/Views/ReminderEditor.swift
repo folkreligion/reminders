@@ -73,6 +73,22 @@ struct ReminderEditor: View {
 
             if store.isPlaces(r.wrappedValue.categoryId) || r.wrappedValue.spot != nil {
                 SpotSection(r: r)
+            } else {
+                let isRecipe = store.categories.first(where: { $0.id == r.wrappedValue.categoryId })?.kind == "recipes"
+                if isRecipe || !(original?.url ?? "").isEmpty {
+                    Section(isRecipe ? "Recipe link" : "Website") {
+                        TextField("Paste a link from any website", text: Binding(
+                            get: { r.wrappedValue.url ?? "" },
+                            set: { v in
+                                let t = v.trimmingCharacters(in: .whitespaces)
+                                r.wrappedValue.url = t.isEmpty ? nil : t
+                            }
+                        ))
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    }
+                }
             }
 
             if store.categories.first(where: { $0.id == r.wrappedValue.categoryId })?.kind == "kitchen" {
@@ -235,7 +251,10 @@ struct ReminderEditor: View {
         if d.focused != o.focused { f["focused"] = d.focused }
         if d.categoryId != o.categoryId { f["categoryId"] = d.categoryId ?? NSNull() }
         if d.spot != o.spot { f["spot"] = d.spot?.json ?? NSNull() }
-        if d.url != o.url { f["url"] = d.url ?? NSNull() }
+        if d.url != o.url {
+            // "example.com/pasta" works as a link too.
+            f["url"] = d.url.map { $0.hasPrefix("http://") || $0.hasPrefix("https://") ? $0 : "https://\($0)" } ?? NSNull()
+        }
         if d.expiresOn != o.expiresOn { f["expiresOn"] = d.expiresOn ?? NSNull() }
         if d.storage != o.storage { f["storage"] = d.storage ?? NSNull() }
         if d.isDone != o.isDone { f["completed"] = d.isDone }

@@ -70,10 +70,24 @@ struct ReminderListView: View {
                         .listRowInsets(EdgeInsets())
                         .listRowBackground(Color.clear)
                 }
+                let sections = store.categories.sections(of: category.id)
                 Section {
                     if items.isEmpty { Text("Add a place, like “Blue Bottle Coffee Oakland”. It's found on the map for you.").foregroundStyle(.secondary) }
-                    rows(items)
-                    InlineAdd(categoryId: category.id, placeholder: "Add a place")
+                    rows(sections.isEmpty ? items : items.filter { $0.categoryId == category.id })
+                    InlineAdd(categoryId: category.id, placeholder: sections.isEmpty ? "Add a place" : "Add to \(category.name)")
+                }
+                // Sections, e.g. Restaurants, Parks, Day trips: all on the map above.
+                ForEach(sections) { s in
+                    Section {
+                        rows(items.filter { $0.categoryId == s.id })
+                        InlineAdd(categoryId: s.id, placeholder: "Add a place to \(s.name)")
+                    } header: {
+                        HStack(spacing: 6) {
+                            CategoryMark(category: s, size: 13)
+                            Text(s.name).font(.system(.subheadline, design: .rounded, weight: .heavy)).foregroundStyle(.primary)
+                        }
+                        .textCase(nil)
+                    }
                 }
             } else if let category, category.kind == "groceries" {
                 // Sorted into store aisles, in the order you'd walk them.
@@ -388,6 +402,7 @@ struct ReminderRow: View {
                         .foregroundStyle(r.isDone ? .secondary : .primary)
                 }
                 meta
+                links
                 let steps = store.steps(of: r.id)
                 if !steps.isEmpty {
                     Label("\(steps.filter(\.isDone).count)/\(steps.count) steps", systemImage: "checklist")
@@ -426,11 +441,6 @@ struct ReminderRow: View {
                 Button { openURL(u) } label: { Label("Directions", systemImage: "arrow.triangle.turn.up.right.diamond.fill") }
                     .buttonStyle(.borderless).foregroundStyle(Theme.tide)
             }
-            let isRecipe = store.categories.first { $0.id == r.categoryId }?.kind == "recipes"
-            if r.spot != nil || isRecipe, let s = r.url, let u = URL(string: s) {
-                Button { openURL(u) } label: { Label(isRecipe ? "Recipe" : "Website", systemImage: isRecipe ? "link" : "globe") }
-                    .buttonStyle(.borderless).foregroundStyle(Theme.tide)
-            }
             if let e = r.expiresOn { Text("Expires \(e)") }
             if showCategory, r.categoryId != nil {
                 let c = store.categories.first { $0.id == r.categoryId }
@@ -443,6 +453,34 @@ struct ReminderRow: View {
         .labelStyle(.titleAndIcon)
         .font(.caption)
         .foregroundStyle(.secondary)
+    }
+}
+
+extension ReminderRow {
+    /// IMDb, Wikipedia, the website, a recipe's page… as chips right on the row.
+    @ViewBuilder var links: some View {
+        let r = reminder
+        let kind = store.categories.first { $0.id == r.categoryId }?.kind
+        let found = WebLink.forRow(url: r.url, notes: r.notes, kind: kind)
+        if !found.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(found) { l in
+                        if let u = URL(string: l.url.hasPrefix("http") ? l.url : "https://\(l.url)") {
+                            Button { openURL(u) } label: {
+                                Label(l.label, systemImage: l.label == "Recipe" ? "link" : l.label == "Website" ? "globe" : "arrow.up.right.square")
+                                    .labelStyle(.titleAndIcon)
+                                    .font(.caption.weight(.semibold))
+                                    .padding(.horizontal, 8).padding(.vertical, 3)
+                                    .background(Theme.tide.opacity(0.12), in: Capsule())
+                            }
+                            .buttonStyle(.borderless)
+                            .foregroundStyle(Theme.tide)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

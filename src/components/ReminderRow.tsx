@@ -16,7 +16,7 @@ import { ingredientLines } from "@/lib/aisles";
 import { STORAGE_ICON, STORAGE_LABEL } from "@/lib/kitchen";
 import { catLabel, treeOrder } from "@/lib/category-tree";
 import { hasActiveTimer, SnoozeMenu, TimerBadge } from "./snooze";
-import { mediaKindOf, joinMediaNotes, refreshSearchLinks, splitByAuthor, splitMediaNotes } from "@/lib/lookup";
+import { mediaKindOf, joinMediaNotes, notesPreview, rowLinks, refreshSearchLinks, splitByAuthor, splitMediaNotes } from "@/lib/lookup";
 
 type Props = {
   r: ReminderDTO;
@@ -232,11 +232,19 @@ function Meta({ r, kind, cat, catName, overdue }: { r: ReminderDTO; kind?: strin
           📍 Directions
         </a>
       )}
-      {r.url && (kind === "places" || kind === "recipes" || r.spot) && (
-        <a href={r.url} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="font-medium text-teal-700 hover:underline dark:text-teal-300">
-          {kind === "recipes" ? "🔗 Recipe" : "🌐 Website"}
+      {rowLinks(r, kind).map((l) => (
+        <a
+          key={l.url}
+          href={l.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={(e) => e.stopPropagation()}
+          className="rounded-full bg-teal-50 px-2 py-px font-medium text-teal-700 hover:underline dark:bg-teal-950 dark:text-teal-300"
+          title={l.url}
+        >
+          {l.label === "Recipe" ? "🔗 " : l.label === "Website" ? "🌐 " : ""}{l.label}
         </a>
-      )}
+      ))}
       {r.storage && cat && (
         <span>{STORAGE_ICON[r.storage]} {STORAGE_LABEL[r.storage]}</span>
       )}
@@ -260,7 +268,7 @@ function Meta({ r, kind, cat, catName, overdue }: { r: ReminderDTO; kind?: strin
           {catName}
         </span>
       )}
-      {r.notes && <span className="max-w-[16rem] truncate text-neutral-400">{r.notes.split("\n")[0]}</span>}
+      {notesPreview(r.notes) && <span className="max-w-[16rem] truncate text-neutral-400">{notesPreview(r.notes)}</span>}
     </div>
   );
 }
@@ -369,6 +377,7 @@ function Editor(props: Props) {
       {kind === "kitchen" && <KitchenFields r={r} onPatch={onPatch} field={field} />}
       {kind === "recipes" && props.onAddToGroceries && <RecipeGroceries notes={notes} onAdd={props.onAddToGroceries} />}
       {(kind === "places" || r.spot) && <SpotField r={r} onPatch={onPatch} field={field} near={null} />}
+      {kind !== "places" && !r.spot && (kind === "recipes" || r.url) && <LinkField r={r} onPatch={onPatch} field={field} label={kind === "recipes" ? "Recipe link" : "Website"} />}
 
       <WhenSection r={r} onPatch={onPatch} field={field} />
 
@@ -459,6 +468,43 @@ function Steps({ steps = [], onAddStep, onPatchStep, onDeleteStep }: Props) {
         />
       </form>
     </div>
+  );
+}
+
+/** A reminder's own web link, e.g. where a recipe came from. */
+function LinkField({ r, onPatch, field, label }: { r: ReminderDTO; onPatch: (p: Patch) => void; field: string; label: string }) {
+  const [url, setUrl] = useState(r.url ?? "");
+  const [seen, setSeen] = useState(r.url);
+  if (seen !== r.url) {
+    setSeen(r.url);
+    setUrl(r.url ?? "");
+  }
+  const save = () => {
+    const v = url.trim();
+    const full = v && !/^https?:\/\//.test(v) ? `https://${v}` : v;
+    if (full !== url) setUrl(full);
+    if ((full || null) !== r.url) onPatch({ url: full || null });
+  };
+  return (
+    <label className="block text-sm">
+      <span className="mb-1 block text-xs font-medium text-neutral-500">{label}</span>
+      <div className="flex gap-2">
+        <input
+          value={url}
+          onChange={(e) => setUrl(e.target.value)}
+          onBlur={save}
+          onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+          placeholder="Paste a link from any website"
+          inputMode="url"
+          className={`${field} min-w-0 flex-1`}
+        />
+        {r.url && (
+          <a href={r.url} target="_blank" rel="noopener noreferrer" className="rounded-lg bg-teal-50 px-2.5 py-1.5 font-medium text-teal-700 dark:bg-teal-950 dark:text-teal-300">
+            Open ↗
+          </a>
+        )}
+      </div>
+    </label>
   );
 }
 

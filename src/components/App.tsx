@@ -687,9 +687,21 @@ export default function App() {
       ) : currentCategory?.kind === "places" ? (
         <>
           <PlacesMap items={open.filter((r) => r.categoryId && familyIds.has(r.categoryId))} onOpen={(r) => setOpenId(r.id)} />
-          {inline(fabTarget, "Add a place, e.g. “Blue Bottle Coffee Oakland”")}
-          <List {...listProps} items={sorted(open.filter((r) => r.categoryId && familyIds.has(r.categoryId)))} showCategory={sections.length > 0} empty="No places yet." />
-          <AddSection parent={currentCategory} onAdd={addSection} />
+          <List {...listProps} items={sorted(open.filter((r) => r.categoryId === currentCategory.id))} showCategory={false} empty={sections.length ? undefined : "No places yet."} />
+          {inline(fabTarget, sections.length ? `Add to ${currentCategory.name}` : "Add a place, e.g. “Blue Bottle Coffee Oakland”")}
+          {sections.map((s) => (
+            <div key={s.id} className="mt-3 border-t-2 border-black/10 pt-1 dark:border-white/10">
+              <SectionHead className="font-bold text-neutral-800 dark:text-neutral-200">
+                <button onClick={() => setView({ kind: "category", id: s.id })} className="inline-flex items-center gap-2 hover:underline">
+                  <CatIcon c={s} size={9} faded />
+                  {s.name}
+                </button>
+              </SectionHead>
+              <List {...listProps} items={sorted(open.filter((r) => r.categoryId === s.id))} showCategory={false} />
+              {inline({ categoryId: s.id }, `Add a place to ${s.name}`)}
+            </div>
+          ))}
+          {!currentCategory.parentId && <AddSection parent={currentCategory} onAdd={addSection} />}
         </>
       ) : currentCategory?.kind === "groceries" ? (
         <>
