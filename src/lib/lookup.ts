@@ -319,11 +319,12 @@ export function matchNotes(s: Pick<Suggestion, "kind" | "creator" | "year" | "li
 export function linksInNotes(notes: string): Link[] {
   const seen = new Set<string>();
   const out: Link[] = [];
-  for (const m of notes.matchAll(/https?:\/\/[^\s<>"')]+/g)) {
-    const url = m[0].replace(/[.,;:!?]+$/, "");
+  // "Amazon: https://…" lines keep their label; other links are named by site.
+  for (const m of notes.matchAll(/(?:^([\w ]{1,30}): )?(https?:\/\/[^\s<>"')]+)/gm)) {
+    const url = m[2].replace(/[.,;:!?]+$/, "");
     if (seen.has(url)) continue;
     seen.add(url);
-    out.push({ label: linkLabel(url), url });
+    out.push({ label: m[1]?.trim() || linkLabel(url), url });
   }
   return out;
 }

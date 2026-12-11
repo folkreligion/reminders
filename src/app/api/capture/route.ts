@@ -1,10 +1,12 @@
 import { handler, HttpError } from "@/lib/auth";
 import { userByToken } from "@/lib/capture";
 import { extractCaptureForm, extractCaptureText } from "@/lib/capture-text";
-import { candidateLines, describeSuggestion, lookupScreenshot, matchNotes } from "@/lib/lookup";
-import { addPhoto, imageFromForm, MAX_UPLOAD_BYTES, PhotoError } from "@/lib/photos";
+import { describeSuggestion } from "@/lib/lookup";
+import { SECTION_LABEL } from "@/lib/media-capture";
+import { imageFromForm, MAX_UPLOAD_BYTES } from "@/lib/photos";
+import { addScreenshot, PhotoError } from "@/lib/screenshot";
 import { catLabel } from "@/lib/category-tree";
-import { createFromText, deleteReminder, listCategories, toDTO } from "@/lib/reminders";
+import { createFromText, listCategories, toDTO } from "@/lib/reminders";
 import type { PhotoDTO } from "@/lib/types";
 
 /**
@@ -55,35 +57,27 @@ export const POST = handler(async (req: Request) => {
   text = text.slice(0, 1000);
   if (!text && !file) throw new HttpError(400, "Nothing to add: the Shortcut didn't send any text");
 
-  // A photo: look up what it shows. Wikipedia can rate-limit servers; the app
-  // can retry from your phone later ("Find book or movie").
-  let title: string | undefined;
-  let detail: string | null = null;
-  if (file) {
-    const [match] = imageText ? await lookupScreenshot(imageText).catch(() => []) : [];
-    if (match) {
-      title = match.title;
-      detail = describeSuggestion(match);
-      notes = [matchNotes(match), notes].filter(Boolean).join("\n\n");
-    } else {
-      title = candidateLines(imageText)[0] ?? "Photo";
-    }
-  }
-
-  const r = await createFromText(user, text, { source: "shortcut", notes, title });
-  let photo: PhotoDTO | null = null;
+  // A photo: look up what it shows and file it in Media's sections. Wikipedia
+  // can rate-limit servers; the app can retry from your phone later.
+  let r, photo: PhotoDTO | null = null, detail: string | null = null, where: string;
   if (file) {
     try {
-      photo = await addPhoto(user.id, r.id, Buffer.from(await file.arrayBuffer()), imageText);
+      const out = await addScreenshot(user, {
+        typed: text, imageText, image: Buffer.from(await file.arrayBuffer()), categoryId: null, notes, source: "shortcut",
+      });
+      ({ r, photo, where } = out);
+      const m = out.sorted.matches[0];
+      detail = m ? describeSuggestion(m) : out.sorted.section ? SECTION_LABEL[out.sorted.section] : null;
     } catch (e) {
-      await deleteReminder(user.id, r.id);
       if (e instanceof PhotoError) throw new HttpError(400, e.message);
       throw e;
     }
+  } else {
+    r = await createFromText(user, text, { source: "shortcut", notes });
+    const cats = r.categoryId ? await listCategories(user.id) : [];
+    const cat = cats.find((c) => c.id === r!.categoryId);
+    where = cat ? catLabel(cat, cats) : "Inbox";
   }
-  const cats = r.categoryId ? await listCategories(user.id) : [];
-  const cat = cats.find((c) => c.id === r.categoryId);
-  const where = cat ? catLabel(cat, cats) : "Inbox";
   // An alarm within 12 hours: minutes until it, so the Shortcut can also start
   // an iPhone Clock timer (which rings even when the phone is locked).
   const minsLeft = r.dueAt ? Math.round((r.dueAt.getTime() - Date.now()) / 60_000) : 0;

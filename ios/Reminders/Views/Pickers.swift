@@ -1,4 +1,5 @@
 import SwiftUI
+import PhotosUI
 
 /// The add bar at the top of Home: type and press return. The menu at its right end picks the list.
 struct QuickAddBar: View {
@@ -8,6 +9,7 @@ struct QuickAddBar: View {
     @Environment(Router.self) private var router
     @State private var text = ""
     @State private var categoryId: String?
+    @State private var photo: PhotosPickerItem?
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -18,6 +20,25 @@ struct QuickAddBar: View {
                 .submitLabel(.done)
                 .onSubmit(add)
             CategoryMenu(categoryId: $categoryId, familyOf: familyOf)
+            PhotosPicker(selection: $photo, matching: .images) {
+                Image(systemName: "photo.badge.plus").foregroundStyle(Theme.tide)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Add from a photo or screenshot")
+            .onChange(of: photo) { _, item in
+                guard let item else { return }
+                photo = nil
+                let typed = text
+                text = ""
+                let c = categoryId
+                Task {
+                    guard let data = try? await item.loadTransferable(type: Data.self), let img = UIImage(data: data) else {
+                        store.toast = "Couldn't open that photo"
+                        return
+                    }
+                    await store.addPhoto(img, text: typed, categoryId: c)
+                }
+            }
             Button {
                 router.adding = AddTarget(categoryId: categoryId, text: text)
                 text = ""

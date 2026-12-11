@@ -3,7 +3,8 @@ import { CatIcon } from "./CatIcon";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { format, startOfDay } from "date-fns";
-import { candidateLines, describeSuggestion, lookupScreenshot, matchNotes } from "@/lib/lookup";
+import { describeSuggestion, type Link as WebLink } from "@/lib/lookup";
+import { mediaRoot, SECTION_LABEL, sectionTarget, sortScreenshot } from "@/lib/media-capture";
 import type { CategoryDTO, PhotoDTO, ReminderDTO } from "@/lib/types";
 import { AlarmOverlay } from "./AlarmOverlay";
 import { api, type Patch } from "./api";
@@ -39,7 +40,7 @@ function hashToView(h: string): View {
 }
 const viewKey = (v: View) => (v.kind === "category" ? `c/${v.id}` : v.kind === "day" ? "day" : v.kind);
 
-type Toast = { msg: string; action?: { label: string; run: () => void } } | null;
+type Toast = { msg: string; action?: { label: string; run: () => void }; links?: WebLink[] } | null;
 
 export default function App() {
   const [reminders, setReminders] = useState<ReminderDTO[]>([]);
@@ -128,7 +129,7 @@ export default function App() {
 
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast(null), toast.action ? 6000 : 3000);
+    const t = setTimeout(() => setToast(null), toast.links?.length ? 12000 : toast.action ? 6000 : 3000);
     return () => clearTimeout(t);
   }, [toast]);
 
@@ -211,12 +212,17 @@ export default function App() {
       status("Reading the text in the photo…");
       const ocr = await readText(file, (p) => status(`Reading the text… ${Math.round(p * 100)}%`)).catch(() => "");
       status("Looking it up…");
-      const matches = ocr ? await lookupScreenshot(ocr).catch(() => []) : [];
-      const m = matches[0];
-      const title = m?.title ?? candidateLines(ocr)[0] ?? "Photo";
+      const sorted = await sortScreenshot(ocr);
+      const m = sorted.matches[0];
+      // Sent to Media (or from home): file it in the matching section.
+      let dest = categoryId;
+      if (sorted.section && !/(^|\s)#[\p{L}\p{N}_-]+/u.test(text)) {
+        const root = mediaRoot(categories, categoryId) ?? (!categoryId ? categories.find((c) => c.kind === "media" && !c.parentId) ?? null : null);
+        if (root) dest = sectionTarget(categories, root.id, sorted.section);
+      }
       status("Saving…");
       const blob = await shrinkImage(file);
-      const r = await api.add(text, categoryId, { title, notes: m ? matchNotes(m) : undefined });
+      const r = await api.add(text, dest, { title: sorted.title, notes: sorted.notes || undefined });
       let photo: PhotoDTO;
       try {
         photo = await uploadPhoto(r.id, blob, ocr);
@@ -224,16 +230,17 @@ export default function App() {
         await api.remove(r.id).catch(() => {});
         throw e;
       }
-      if (matches.length) recentMatches.set(r.id, matches);
+      if (sorted.matches.length) recentMatches.set(r.id, sorted.matches);
       const full = { ...r, photos: [photo] };
       setReminders((rs) => [...rs, full]);
       const cat = await categoryOf(r);
       const where = isHere(r) ? "" : ` to ${cat ? catLabel(cat, categories) : "Inbox"}`;
-      setToast(
-        m
-          ? { msg: `Added “${r.title}”${where} · ${describeSuggestion(m)}`, action: { label: "Not it?", run: () => reveal(full) } }
-          : { msg: `Added “${r.title}”${where}`, action: { label: "Edit", run: () => reveal(full) } },
-      );
+      const detail = m ? describeSuggestion(m) : sorted.section ? SECTION_LABEL[sorted.section] : null;
+      setToast({
+        msg: `Added “${r.title}”${where}${detail ? ` · ${detail}` : ""}`,
+        links: sorted.links.slice(0, 4),
+        action: m ? { label: "Not it?", run: () => reveal(full) } : { label: "Edit", run: () => reveal(full) },
+      });
     } catch (e) {
       setToast({ msg: (e as Error).message });
       throw e;
@@ -871,8 +878,8 @@ export default function App() {
 
       {toast && (
         <div className="fixed inset-x-0 bottom-24 z-50 flex justify-center px-4 md:bottom-8" role="status">
-          <div className="flex items-center gap-3 rounded-xl bg-neutral-900 px-4 py-2.5 text-sm text-white shadow-lg dark:bg-neutral-100 dark:text-neutral-900">
-            {toast.msg}
+          <div className="flex max-w-lg flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-neutral-900 px-4 py-2.5 text-sm text-white shadow-lg dark:bg-neutral-100 dark:text-neutral-900">
+            <span className="min-w-0 flex-1">{toast.msg}</span>
             {toast.action && (
               <button
                 className="shrink-0 font-semibold text-teal-300 dark:text-teal-700"
@@ -883,6 +890,21 @@ export default function App() {
               >
                 {toast.action.label}
               </button>
+            )}
+            {!!toast.links?.length && (
+              <div className="flex w-full flex-wrap gap-1.5">
+                {toast.links.map((l) => (
+                  <a
+                    key={l.url}
+                    href={l.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="rounded-full bg-white/15 px-2.5 py-1 text-xs font-medium hover:bg-white/25 dark:bg-black/10 dark:hover:bg-black/20"
+                  >
+                    {l.label} ↗
+                  </a>
+                ))}
+              </div>
             )}
           </div>
         </div>

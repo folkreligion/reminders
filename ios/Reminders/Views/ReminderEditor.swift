@@ -55,6 +55,17 @@ struct ReminderEditor: View {
                     .lineLimit(3...10)
             }
 
+            let links = WebLink.inNotes(r.wrappedValue.notes + "\n" + (r.wrappedValue.url ?? ""))
+            if !links.isEmpty {
+                Section("Links") {
+                    ForEach(links) { l in
+                        if let u = URL(string: l.url) {
+                            Link(destination: u) { Label(l.label, systemImage: "arrow.up.right.square") }
+                        }
+                    }
+                }
+            }
+
             StepsSection(parent: r.wrappedValue)
 
             Section("When") {

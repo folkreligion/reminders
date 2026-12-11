@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UIKit
 
 /// Everything the screens show, kept in sync with the server.
 @MainActor
@@ -12,6 +13,8 @@ final class Store {
     var loading = false
     /// Shown briefly at the bottom of the screen ("Added to Work").
     var toast: String?
+    /// Links shown with the toast for something just added from a photo.
+    var toastLinks: [WebLink] = []
     var error: String?
 
     private struct PatchResult: Decodable {
@@ -113,6 +116,36 @@ final class Store {
         } catch {
             show(error)
             return nil
+        }
+    }
+
+    private struct PhotoResult: Decodable {
+        var reminder: Reminder
+        var `where`: String
+        var detail: String?
+        var links: [WebLink]
+    }
+
+    /// A reminder from a photo: the text is read on the phone, then the server
+    /// looks up the book, movie, show, product or website it shows and files it
+    /// in the matching Media section.
+    func addPhoto(_ image: UIImage, text: String = "", categoryId: String?) async {
+        toast = "Reading the photo…"
+        let imageText = await Screenshots.readText(image)
+        guard let jpeg = Screenshots.jpeg(image) else { error = "Couldn't read that photo"; return }
+        toast = "Looking it up…"
+        var fields = ["imageText": String(imageText.prefix(20_000)), "text": text]
+        if let categoryId { fields["categoryId"] = categoryId }
+        do {
+            let data = try await API.upload("/api/reminders/photo", fields: fields, jpeg: jpeg)
+            let res = try API.decoder.decode(PhotoResult.self, from: data)
+            reminders.append(res.reminder)
+            toastLinks = Array(res.links.prefix(4))
+            toast = "Added “\(res.reminder.title)” to \(res.where)" + (res.detail.map { " · \($0)" } ?? "")
+            reschedule()
+        } catch {
+            toast = nil
+            show(error)
         }
     }
 

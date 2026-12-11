@@ -268,22 +268,44 @@ extension Store {
 
 struct ToastView: View {
     @Environment(Store.self) private var store
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         let text = store.error ?? store.toast
         if let text {
-            Text(text)
-                .font(.subheadline)
-                .padding(.horizontal, 16).padding(.vertical, 10)
-                .background(.thinMaterial, in: Capsule())
-                .foregroundStyle(store.error != nil ? .red : .primary)
-                .padding(.bottom, 90)
-                .task(id: text) {
-                    try? await Task.sleep(for: .seconds(3))
-                    store.toast = nil
-                    store.error = nil
+            VStack(spacing: 8) {
+                Text(text)
+                    .font(.subheadline)
+                    .foregroundStyle(store.error != nil ? .red : .primary)
+                    .multilineTextAlignment(.center)
+                if store.error == nil, !store.toastLinks.isEmpty {
+                    HStack(spacing: 6) {
+                        ForEach(store.toastLinks) { l in
+                            Button {
+                                if let u = URL(string: l.url) { openURL(u) }
+                            } label: {
+                                Text("\(l.label) ↗").font(.caption.weight(.semibold))
+                                    .padding(.horizontal, 10).padding(.vertical, 5)
+                                    .background(Theme.tide.opacity(0.15), in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
                 }
-                .onTapGesture { store.toast = nil; store.error = nil }
+            }
+            .padding(.horizontal, 16).padding(.vertical, 10)
+            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .padding(.horizontal, 16)
+            .padding(.bottom, 90)
+            .task(id: text) {
+                // Busy messages ("Looking it up…") stay until replaced.
+                if text.hasSuffix("…") { return }
+                try? await Task.sleep(for: .seconds(store.toastLinks.isEmpty ? 3 : 10))
+                store.toast = nil
+                store.error = nil
+                store.toastLinks = []
+            }
+            .onTapGesture { store.toast = nil; store.error = nil; store.toastLinks = [] }
         }
     }
 }
