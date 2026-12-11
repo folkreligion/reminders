@@ -1,10 +1,11 @@
-import { and, gt, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { TZDate } from "@date-fns/tz";
 import { format } from "date-fns";
 import { alertsToSend, leadText, pruneTimes } from "@/lib/alerts";
 import { getDb, schema } from "@/db";
 import { daysBetween, localDate, STORAGE_LABEL } from "@/lib/kitchen";
 import { sendToUser } from "@/lib/push";
+import { buildSummary, summaryText } from "@/lib/summary";
 
 export const dynamic = "force-dynamic";
 
@@ -136,7 +137,33 @@ async function run(req: Request) {
       .set({ alertsSent: pruneTimes([...(rem.alertsSent ?? []), ...go.map((x) => x.at)], now.getTime()) })
       .where(sql`${r.id} = ${rem.id}`);
   }
-  return Response.json({ due: due.length, sent, early });
+  const morning = await sendMorningSummaries(now);
+  return Response.json({ due: due.length, sent, early, morning });
+}
+
+const toMin = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+
+/** Each morning at your chosen time: what's still to do, focus tasks, today's all-day items and the weather. */
+async function sendMorningSummaries(now: Date) {
+  const db = await getDb();
+  const u = schema.users;
+  const people = await db.select().from(u).where(sql`(${u.prefs}->'morning'->>'on') = 'true'`);
+  let sent = 0;
+  for (const p of people) {
+    const m = p.prefs?.morning;
+    if (!m) continue;
+    const today = localDate(now, p.timezone);
+    if (p.prefs?.morningSent === today) continue;
+    const hhmm = new Intl.DateTimeFormat("en-GB", { timeZone: p.timezone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(now);
+    const late = toMin(hhmm) - toMin(m.time);
+    if (late < 0) continue;
+    // Mark it first, so an overlapping run can't send it twice.
+    await db.update(u).set({ prefs: sql`coalesce(${u.prefs}, '{}'::jsonb) || ${JSON.stringify({ morningSent: today })}::jsonb` }).where(eq(u.id, p.id));
+    if (late > 180) continue; // turned on later in the day: start tomorrow
+    const { title, body } = summaryText(await buildSummary(p, now));
+    sent += await sendToUser(p.id, { title, body, tag: `morning:${today}`, renotify: true, url: "/?summary=1" });
+  }
+  return sent;
 }
 
 export const GET = run;

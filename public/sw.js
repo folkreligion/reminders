@@ -60,7 +60,7 @@ self.addEventListener("notificationclick", (event) => {
       for (const c of list) {
         if ("focus" in c) {
           await c.focus();
-          c.postMessage({ type: "open-reminder", reminderId });
+          c.postMessage(String(url || "").includes("summary=1") ? { type: "open-summary" } : { type: "open-reminder", reminderId });
           return;
         }
       }

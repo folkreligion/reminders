@@ -1,4 +1,5 @@
 "use client";
+import { MorningSettings } from "./Morning";
 import { ColorPicker, IconPicker } from "./CatIcon";
 import { SortableList } from "./Sortable";
 import { NUDGE_CHOICES, nudgeLabel } from "./WhenSection";
@@ -56,6 +57,10 @@ export default function Settings() {
 
       <Section title="Nudges">
         <NudgeDefaults />
+      </Section>
+
+      <Section title="Morning summary">
+        <MorningSettings />
       </Section>
 
       <Section title="Leftovers">

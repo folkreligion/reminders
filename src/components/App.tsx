@@ -14,6 +14,7 @@ import { CalendarIcon, GearIcon, InboxIcon, LogIcon, MenuIcon, PlusIcon, StarIco
 import { STORAGE_ICON, STORAGE_LABEL, STORAGES } from "@/lib/kitchen";
 import { aisleOf, AISLES } from "@/lib/aisles";
 import { centerOf, findSpots, PlacesMap } from "./Places";
+import { MorningSummary } from "./Morning";
 import { catLabel, sectionsOf, treeOrder } from "@/lib/category-tree";
 import { todayLocal } from "./Kitchen";
 import { readText, recentMatches, shrinkImage, uploadPhoto } from "./photo-tools";
@@ -57,6 +58,7 @@ export default function App() {
   const [lingering, setLingering] = useState<Set<string>>(new Set());
   const [drawer, setDrawer] = useState(false);
   const [toast, setToast] = useState<Toast>(null);
+  const [summaryOpen, setSummaryOpen] = useState(false);
   // Reminder shown full-screen: from a tapped notification, or a timer that just ended.
   const [sheet, setSheet] = useState<{ id: string; heading?: string } | null>(null);
   const [alerted, setAlerted] = useState<Set<string>>(new Set());
@@ -101,8 +103,12 @@ export default function App() {
     };
     const params = new URLSearchParams(window.location.search);
     open(params.get("r"));
-    if (params.has("r")) window.history.replaceState(null, "", window.location.pathname + window.location.hash);
-    const onMsg = (e: MessageEvent) => e.data?.type === "open-reminder" && open(e.data.reminderId);
+    if (params.has("summary")) setSummaryOpen(true);
+    if (params.has("r") || params.has("summary")) window.history.replaceState(null, "", window.location.pathname + window.location.hash);
+    const onMsg = (e: MessageEvent) => {
+      if (e.data?.type === "open-reminder") open(e.data.reminderId);
+      if (e.data?.type === "open-summary") setSummaryOpen(true);
+    };
     navigator.serviceWorker?.addEventListener("message", onMsg);
     return () => navigator.serviceWorker?.removeEventListener("message", onMsg);
   }, [refresh]);
@@ -474,6 +480,7 @@ export default function App() {
           quickAdd={<QuickAdd categories={categories} defaultCategory={null} onAdd={add} onAddPhoto={addPhoto} />}
           go={setView}
           onNewCategory={newCategory}
+          onSummary={() => setSummaryOpen(true)}
         />
       );
       break;
@@ -918,6 +925,17 @@ export default function App() {
         }}
       />
 
+      {summaryOpen && (
+        <MorningSummary
+          onClose={() => setSummaryOpen(false)}
+          onOpen={(r) => {
+            setSummaryOpen(false);
+            reveal(r);
+          }}
+          onDone={(r) => patch(r.id, { completed: true })}
+        />
+      )}
+
       {toast && (
         <div className="fixed inset-x-0 bottom-24 z-50 flex justify-center px-4 md:bottom-8" role="status">
           <div className="flex max-w-lg flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-neutral-900 px-4 py-2.5 text-sm text-white shadow-lg dark:bg-neutral-100 dark:text-neutral-900">
@@ -1150,8 +1168,10 @@ function Home({
   countFor,
   go,
   onNewCategory,
+  onSummary,
   quickAdd,
 }: {
+  onSummary: () => void;
   quickAdd: React.ReactNode;
   counts: Counts;
   calendar: React.ReactNode;
@@ -1173,7 +1193,12 @@ function Home({
   const card = "rounded-3xl bg-white p-4 shadow-sm ring-1 ring-black/5 dark:bg-[#13233a] dark:ring-white/10";
   return (
     <div className="space-y-4">
-      <p className="px-1 text-sm font-semibold text-neutral-500">{format(new Date(), "EEEE, MMMM d")}</p>
+      <div className="flex items-center justify-between px-1">
+        <p className="text-sm font-semibold text-neutral-500">{format(new Date(), "EEEE, MMMM d")}</p>
+        <button onClick={onSummary} className="rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-200 dark:bg-amber-900/40 dark:text-amber-200">
+          ☀️ Today’s summary
+        </button>
+      </div>
       {quickAdd}
       <div className={card}>{calendar}</div>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">

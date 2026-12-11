@@ -99,6 +99,8 @@ export type Prefs = {
   alarmSound?: string;
   /** Morning summary notification. */
   morning?: { on: boolean; time: string; lat?: number; lng?: number; place?: string };
+  /** Day (YYYY-MM-DD) the morning summary last went out. */
+  morningSent?: string;
   /** Days a new leftover keeps, before the reminder (default 4). */
   leftoverDays?: number;
 };
