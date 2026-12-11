@@ -40,19 +40,13 @@ enum Screenshots {
     /// The text in an image, top to bottom (on-device, nothing leaves the phone).
     static func readText(_ image: UIImage) async -> String {
         guard let cg = image.cgImage else { return "" }
-        return await withCheckedContinuation { cont in
-            let req = VNRecognizeTextRequest { req, _ in
-                let lines = (req.results as? [VNRecognizedTextObservation] ?? [])
-                    .compactMap { $0.topCandidates(1).first?.string }
-                cont.resume(returning: lines.joined(separator: "\n"))
-            }
+        return await Task.detached(priority: .userInitiated) {
+            let req = VNRecognizeTextRequest()
             req.recognitionLevel = .accurate
             req.usesLanguageCorrection = true
-            DispatchQueue.global(qos: .userInitiated).async {
-                do { try VNImageRequestHandler(cgImage: cg, orientation: .up).perform([req]) }
-                catch { cont.resume(returning: "") }
-            }
-        }
+            try? VNImageRequestHandler(cgImage: cg, orientation: .up).perform([req])
+            return (req.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+        }.value
     }
 
     /// JPEG no bigger than the server accepts.

@@ -168,9 +168,10 @@ final class Store {
 
     private struct PhotoResult: Decodable {
         var reminder: Reminder
-        var `where`: String
+        var place: String
         var detail: String?
         var links: [WebLink]
+        enum CodingKeys: String, CodingKey { case reminder, place = "where", detail, links }
     }
 
     /// A reminder from a photo: the text is read on the phone, then the server
@@ -188,7 +189,7 @@ final class Store {
             let res = try API.decoder.decode(PhotoResult.self, from: data)
             reminders.append(res.reminder)
             toastLinks = Array(res.links.prefix(4))
-            toast = "Added “\(res.reminder.title)” to \(res.where)" + (res.detail.map { " · \($0)" } ?? "")
+            toast = "Added “\(res.reminder.title)” to \(res.place)" + (res.detail.map { " · \($0)" } ?? "")
             reschedule()
         } catch {
             toast = nil

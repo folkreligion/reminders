@@ -10,7 +10,7 @@ enum Aisles {
 
     private static let matchers: [(key: String, len: Int, re: NSRegularExpression)] = data.flatMap { a in
         a.terms.compactMap { t in
-            (try? NSRegularExpression(pattern: "(?:^|[^a-z])(\(NSRegularExpression.escapedPattern(for: t))(?:e?s)?)(?![a-z])")).map { (a.key, t.count, $0) }
+            (try? NSRegularExpression(pattern: "(?:^|[^a-z])(\(NSRegularExpression.escapedPattern(for: t))(?:e?s)?)(?![a-z])")).map { (key: a.key, len: t.count, re: $0) }
         }
     }
 

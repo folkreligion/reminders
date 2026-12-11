@@ -58,7 +58,7 @@ struct WeatherInfo: Codable, Sendable, Hashable {
         struct Res: Decodable { var daily: Daily }
         var req = URLRequest(url: url)
         req.timeoutInterval = 6
-        guard let (data, _) = try? await URLSession.shared.data(for: req), let d = try? JSONDecoder().decode(Res.self, from: data).daily else { return nil }
+        guard let got = try? await URLSession.shared.data(for: req), let d = try? JSONDecoder().decode(Res.self, from: got.0).daily else { return nil }
         let key = DateFormatter.day.string(from: day)
         let i = d.time.firstIndex(of: key) ?? 0
         guard i < d.weather_code.count else { return nil }
@@ -108,7 +108,8 @@ enum Morning {
 
     /// Next time the summary goes out (today if it's still ahead, else tomorrow).
     static func nextFire(_ hhmm: String, now: Date = Date()) -> Date? {
-        guard let (h, m) = Alerts.parseHHMM(hhmm) else { return nil }
+        guard let hm = Alerts.parseHHMM(hhmm) else { return nil }
+        let (h, m) = hm
         let cal = Calendar.current
         guard let today = cal.date(bySettingHour: h, minute: m, second: 0, of: now) else { return nil }
         return today > now ? today : cal.date(byAdding: .day, value: 1, to: today)

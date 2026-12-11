@@ -263,8 +263,8 @@ struct MorningSection: View {
         c.queryItems = [.init(name: "name", value: q), .init(name: "count", value: "5")]
         struct Hit: Decodable { var name: String; var admin1: String?; var country_code: String?; var latitude: Double; var longitude: Double }
         struct Res: Decodable { var results: [Hit]? }
-        guard let url = c.url, let (data, _) = try? await URLSession.shared.data(from: url),
-              let res = try? JSONDecoder().decode(Res.self, from: data) else { return }
+        guard let url = c.url, let got = try? await URLSession.shared.data(from: url),
+              let res = try? JSONDecoder().decode(Res.self, from: got.0) else { return }
         found = (res.results ?? []).map { h in
             City(place: [h.name, h.admin1, h.country_code].compactMap { $0 }.joined(separator: ", "), lat: h.latitude, lng: h.longitude)
         }
