@@ -29,6 +29,9 @@ const Patch = z
     expiresOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
     storage: z.enum(["fridge", "freezer", "pantry"]).nullable(),
     focused: z.boolean(),
+    position: z.number().finite(),
+    parentId: z.string().uuid().nullable(),
+    url: z.string().max(2000).nullable(),
     place: z
       .object({
         name: z.string().trim().min(1).max(200),
@@ -48,7 +51,7 @@ export const PATCH = handler(async (req: Request, { params }: Ctx) => {
   const parsed = Patch.safeParse(await req.json().catch(() => null));
   if (!parsed.success) throw new HttpError(400, parsed.error.issues[0]?.message ?? "Invalid input");
   const res = await updateReminder(u, id, parsed.data).catch((e: Error) => {
-    if (e.message === "Unknown category") throw new HttpError(400, e.message);
+    if (e.message === "Unknown category" || e.message === "Unknown reminder") throw new HttpError(400, e.message);
     throw e;
   });
   if (!res) throw new HttpError(404, "Not found");

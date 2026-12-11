@@ -27,6 +27,13 @@ type Props = {
   onDelete: () => void;
   onCreateCategory: (name: string) => Promise<CategoryDTO>;
   onPhotosChange: (photos: PhotoDTO[]) => void;
+  /** Subtasks (steps) of this reminder. */
+  steps?: ReminderDTO[];
+  onAddStep?: (title: string) => void;
+  onPatchStep?: (id: string, patch: Patch) => void;
+  onDeleteStep?: (id: string) => void;
+  /** Drag handle, when the list is in "my order". */
+  handle?: React.ReactNode;
 };
 
 const SWIPE = 80;
@@ -39,6 +46,10 @@ export function ReminderRow(props: Props) {
   const start = useRef<{ x: number; y: number; active: boolean } | null>(null);
 
   const done = !!r.completedAt;
+  // In a drag-and-drop list the list item comes from the list itself.
+  const Wrap = props.handle ? "div" : "li";
+  const steps = props.steps ?? [];
+  const stepsDone = steps.filter((s) => s.completedAt).length;
   const cat = categories.find((c) => c.id === r.categoryId) ?? null;
   const overdue = !done && isOverdue(r.dueAt, r.allDay);
   // Offer snooze once something is due, about to be due, or counting down.
@@ -71,7 +82,7 @@ export function ReminderRow(props: Props) {
   };
 
   return (
-    <li className="relative">
+    <Wrap className="relative">
       {dx !== 0 && (
         <div className="absolute inset-0 flex items-center justify-between rounded-xl px-4 text-sm font-medium text-white">
           <span className={`absolute inset-0 rounded-xl ${dx > 0 ? "bg-teal-600" : "bg-[#e4572e]"}`} />
@@ -89,6 +100,7 @@ export function ReminderRow(props: Props) {
       >
         {overdue && <span className="absolute inset-y-1.5 left-0 w-1 rounded-full bg-[#e4572e]" aria-hidden />}
         <div className="group flex items-start gap-3 px-2.5 py-2">
+          {props.handle && <span className="-ml-2 -mr-2 mt-0.5">{props.handle}</span>}
           <button
             onClick={() => onPatch({ completed: !done })}
             aria-label={done ? "Mark not done" : "Mark done"}
@@ -108,6 +120,11 @@ export function ReminderRow(props: Props) {
               {overdue && <span className="ml-2 rounded-full bg-[#e4572e] px-1.5 py-px align-middle text-[10px] font-bold uppercase tracking-wide text-white">Due</span>}
             </div>
             <Meta r={r} cat={showCategory ? cat : null} catName={cat ? catLabel(cat, categories) : ""} overdue={overdue} />
+            {steps.length > 0 && (
+              <div className="mt-0.5 text-xs font-medium text-teal-700 dark:text-teal-400">
+                ☑ {stepsDone}/{steps.length} steps
+              </div>
+            )}
           </button>
           {!!r.photos?.length && !open && (
             <button onClick={() => onOpen(true)} aria-label="Show photos">
@@ -184,7 +201,7 @@ export function ReminderRow(props: Props) {
           </Modal>
         )}
       </div>
-    </li>
+    </Wrap>
   );
 }
 
@@ -244,7 +261,8 @@ function soonLabel(r: ReminderDTO): string | null {
 const CREATOR_LABEL = { book: "Author", movie: "Director", show: "Created by" } as const;
 
 
-function Editor({ r, categories, onPatch, onDelete, onPhotosChange }: Props) {
+function Editor(props: Props) {
+  const { r, categories, onPatch, onDelete, onPhotosChange } = props;
   const category = categories.find((c) => c.id === r.categoryId);
   // Books, movies and shows: the details line and links at the top of the
   // notes get their own boxes (Author / Director); the notes box keeps the rest.
@@ -330,6 +348,8 @@ function Editor({ r, categories, onPatch, onDelete, onPhotosChange }: Props) {
         className={`${field} w-full resize-y`}
       />
 
+      <Steps {...props} />
+
       <PhotoPanel r={r} onPatch={onPatch} onPhotosChange={onPhotosChange} findMatches={kind !== "kitchen"} />
 
       {kind === "kitchen" && <KitchenFields r={r} onPatch={onPatch} field={field} />}
@@ -384,3 +404,44 @@ function Editor({ r, categories, onPatch, onDelete, onPhotosChange }: Props) {
   );
 }
 
+
+/** Subtasks: a checklist of steps inside the reminder. */
+function Steps({ steps = [], onAddStep, onPatchStep, onDeleteStep }: Props) {
+  const [text, setText] = useState("");
+  if (!onAddStep) return null;
+  return (
+    <div className="rounded-xl border border-black/10 p-2 dark:border-white/15">
+      <div className="px-1 pb-1 text-xs font-semibold uppercase tracking-wide text-neutral-400">Steps</div>
+      {steps.map((s) => (
+        <div key={s.id} className="group flex items-center gap-2 px-1 py-1">
+          <input
+            type="checkbox"
+            checked={!!s.completedAt}
+            onChange={() => onPatchStep?.(s.id, { completed: !s.completedAt })}
+            aria-label={`Mark ${s.title} done`}
+            className="h-4 w-4 accent-teal-600"
+          />
+          <span className={`flex-1 text-sm ${s.completedAt ? "text-neutral-400 line-through" : ""}`}>{s.title}</span>
+          <button onClick={() => onDeleteStep?.(s.id)} aria-label={`Delete ${s.title}`} className="text-xs text-neutral-400 opacity-0 hover:text-red-600 group-hover:opacity-100">✕</button>
+        </div>
+      ))}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (text.trim()) onAddStep(text.trim());
+          setText("");
+        }}
+        className="flex items-center gap-2 px-1 pt-1"
+      >
+        <span className="text-teal-600">+</span>
+        <input
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder="Add a step"
+          aria-label="Add a step"
+          className="min-w-0 flex-1 bg-transparent text-[16px] focus:outline-none md:text-sm"
+        />
+      </form>
+    </div>
+  );
+}

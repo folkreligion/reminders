@@ -25,6 +25,8 @@ const Body = z.object({
   creator: z.string().trim().max(200).optional(),
   // Added from a day's list (Today, a calendar day): used only when the text has no date.
   day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  // A subtask of this reminder.
+  parentId: z.string().uuid().nullable().optional(),
 });
 
 export const POST = handler(async (req: Request) => {
@@ -37,8 +39,9 @@ export const POST = handler(async (req: Request) => {
     title: parsed.data.title,
     creator: parsed.data.creator,
     day: parsed.data.day,
+    parentId: parsed.data.parentId,
   }).catch((e: Error) => {
-    if (e.message === "Unknown category" || e.message === "Nothing to add") throw new HttpError(400, e.message);
+    if (["Unknown category", "Unknown reminder", "Nothing to add"].includes(e.message)) throw new HttpError(400, e.message);
     throw e;
   });
   return Response.json(toDTO(r, []), { status: 201 });

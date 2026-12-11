@@ -1,5 +1,6 @@
 "use client";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ListMenu } from "./CategoryChooser";
 import { parseReminder } from "@/lib/parse";
 import { describeRecurrence } from "@/lib/recurrence";
 import { catLabel, matchTag, pathParent, sectionsOf, suggestCategories, tagFor } from "@/lib/category-tree";
@@ -34,6 +35,10 @@ export function QuickAdd({
   const allDayTime = useAllDayTime();
   const [busy, setBusy] = useState(false);
   const [photoStatus, setPhotoStatus] = useState("");
+  // Where new reminders go: this page's list, or what's picked in the menu.
+  const [destId, setDestId] = useState<string | null>(defaultCategory?.id ?? null);
+  useEffect(() => setDestId(defaultCategory?.id ?? null), [defaultCategory?.id]);
+  const dest = categories.find((c) => c.id === destId) ?? null;
 
   async function pickPhoto(e: React.ChangeEvent<HTMLInputElement>) {
     const files = Array.from(e.target.files ?? []);
@@ -42,7 +47,7 @@ export function QuickAdd({
     setBusy(true);
     try {
       // Typed text (e.g. "#movies") applies to every photo picked.
-      for (const f of files) await onAddPhoto(f, text.trim(), defaultCategory?.id ?? null, setPhotoStatus);
+      for (const f of files) await onAddPhoto(f, text.trim(), destId, setPhotoStatus);
       setText("");
     } catch {
       // the app shows the error
@@ -67,7 +72,7 @@ export function QuickAdd({
       (KITCHEN_WORDS.includes(preview.categoryTag.toLowerCase())
         ? { name: "Kitchen (new)", color: "#64748b", kind: "kitchen" as const }
         : newTarget(preview.categoryTag, categories))
-    : defaultCategory;
+    : dest;
   // A #tag being typed at the end: offer matching categories and sections.
   const typingTag = text.match(/(?:^|\s)#([\p{L}\p{N}_\-/]*)$/u);
   const contextId = defaultCategory?.id ?? null;
@@ -101,7 +106,7 @@ export function QuickAdd({
     if (!t || busy) return;
     setBusy(true);
     try {
-      await onAdd(t, defaultCategory?.id ?? null, creatorLabel && creator.trim() ? { creator: creator.trim() } : {});
+      await onAdd(t, destId, creatorLabel && creator.trim() ? { creator: creator.trim() } : {});
       setText("");
       setCreator("");
     } finally {
@@ -128,6 +133,15 @@ export function QuickAdd({
           enterKeyHint="done"
           autoComplete="off"
           className="min-w-0 flex-1 bg-transparent py-1.5 text-[16px] outline-none placeholder:text-neutral-400"
+        />
+        <ListMenu
+          categories={categories}
+          value={destId}
+          onChange={(id) => {
+            setDestId(id);
+            input.current?.focus();
+          }}
+          familyOf={defaultCategory ? (defaultCategory.parentId ?? defaultCategory.id) : null}
         />
         <label
           className={`shrink-0 cursor-pointer rounded-lg p-1.5 text-neutral-500 hover:bg-black/5 dark:hover:bg-white/10 ${busy ? "pointer-events-none opacity-30" : ""}`}

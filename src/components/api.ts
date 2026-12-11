@@ -35,12 +35,15 @@ export type Patch = Partial<{
   storage: "fridge" | "freezer" | "pantry" | null;
   place: Place | null;
   focused: boolean;
+  position: number;
+  parentId: string | null;
+  url: string | null;
 }>;
 
 export const api = {
   reminders: () => req<ReminderDTO[]>("/api/reminders"),
   categories: () => req<CategoryDTO[]>("/api/categories"),
-  add: (text: string, categoryId: string | null, extra: { title?: string; notes?: string; creator?: string; day?: string } = {}) =>
+  add: (text: string, categoryId: string | null, extra: { title?: string; notes?: string; creator?: string; day?: string; parentId?: string } = {}) =>
     req<ReminderDTO>("/api/reminders", { method: "POST", body: JSON.stringify({ text, categoryId, ...extra }) }),
   update: (id: string, patch: Patch) =>
     req<{ reminder: ReminderDTO; spawned: ReminderDTO | null }>(`/api/reminders/${id}`, {
@@ -50,7 +53,9 @@ export const api = {
   remove: (id: string) => req(`/api/reminders/${id}`, { method: "DELETE" }),
   addCategory: (name: string, parentId: string | null = null) =>
     req<CategoryDTO>("/api/categories", { method: "POST", body: JSON.stringify({ name, parentId }) }),
-  updateCategory: (id: string, patch: Partial<Pick<CategoryDTO, "name" | "color" | "position" | "kind" | "parentId" | "icon">>) =>
+  updateCategory: (id: string, patch: Partial<Pick<CategoryDTO, "name" | "color" | "position" | "kind" | "parentId" | "icon" | "subLayout">>) =>
     req<CategoryDTO>(`/api/categories/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
+  reorder: (kind: "reminders" | "categories", ids: string[]) =>
+    req("/api/reorder", { method: "POST", body: JSON.stringify({ kind, ids }) }),
   removeCategory: (id: string) => req(`/api/categories/${id}`, { method: "DELETE" }),
 };

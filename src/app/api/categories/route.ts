@@ -1,11 +1,12 @@
 import { z } from "zod";
 import { handler, HttpError, requireUser } from "@/lib/auth";
-import { CategoryError, categoryDTO, createCategory, listCategories } from "@/lib/reminders";
+import { CategoryError, categoryDTO, createCategory, ensureCollections, listCategories } from "@/lib/reminders";
 
 export const dynamic = "force-dynamic";
 
 export const GET = handler(async () => {
   const u = await requireUser();
+  await ensureCollections(u);
   return Response.json((await listCategories(u.id)).map(categoryDTO));
 });
 

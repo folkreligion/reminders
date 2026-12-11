@@ -55,12 +55,80 @@ COLORS = [
     "#64748b", "#78716c", "#92400e", "#57534e",
 ]
 
+ICONS += [  # round 3: a wider range
+    ("chef", "frying.pan.fill", "ChefHat"), ("pot", "cooktop.fill", "CookingPot"), ("oven", "oven.fill", "Microwave"),
+    ("meat", "fork.knife.circle.fill", "Beef"), ("salad", "leaf.circle.fill", "Salad"), ("milk", "waterbottle.fill", "Milk"),
+    ("beer", "mug.fill", "Beer"), ("cocktail", "wineglass", "Martini"), ("icecream", "snowflake.circle", "IceCreamCone"),
+    ("popcorn", "popcorn.fill", "Popcorn"), ("soda", "cup.and.heat.waves.fill", "CupSoda"), ("sandwich", "takeoutbag.and.cup.and.straw", "Sandwich"),
+    ("apple", "applelogo", "Apple"), ("cherry", "circle.circle.fill", "Cherry"), ("citrus", "sun.min.fill", "Citrus"),
+    ("egg", "oval.portrait.fill", "Egg"), ("croissant", "moon.circle.fill", "Croissant"), ("soup", "flame.circle", "Soup"),
+    ("store", "storefront.fill", "Store"), ("barcode", "barcode", "Barcode"), ("percent", "percent", "Percent"),
+    ("wallet", "wallet.bifold.fill", "Wallet"), ("savings", "dollarsign.arrow.circlepath", "PiggyBank"), ("stocks", "chart.line.uptrend.xyaxis", "TrendingUp"),
+    ("pie", "chart.pie.fill", "ChartPie"), ("calculator", "plus.forwardslash.minus", "Calculator"), ("taxes", "doc.text.magnifyingglass", "FileSearch"),
+    ("signature", "signature", "Signature"), ("clipboard", "list.clipboard.fill", "ClipboardList"), ("checklist", "checklist", "ListChecks"),
+    ("check", "checkmark.circle.fill", "CircleCheck"), ("inbox", "tray.fill", "Inbox"), ("archive", "archivebox.fill", "Archive"),
+    ("link", "link", "Link"), ("website", "network", "Earth"), ("search", "magnifyingglass", "Search"),
+    ("notebook", "book.pages.fill", "NotebookPen"), ("journal", "text.book.closed.fill", "NotebookText"), ("note", "note.text", "StickyNote"),
+    ("quote", "quote.bubble.fill", "Quote"), ("language", "character.bubble.fill", "Languages"), ("math", "x.squareroot", "Sigma"),
+    ("science", "flask.fill", "FlaskConical"), ("atom", "atom", "Atom"), ("microscope", "microbe.fill", "Microscope"),
+    ("telescope", "moon.stars.fill", "Telescope"), ("binoculars", "binoculars.fill", "Binoculars"), ("compass", "location.north.circle.fill", "Compass"),
+    ("navigation", "location.fill", "Navigation"), ("route", "point.topleft.down.to.point.bottomright.curvepath.fill", "Route"), ("parking", "parkingsign.circle.fill", "SquareParking"),
+    ("hotel", "bed.double.circle.fill", "Hotel"), ("luggage", "suitcase.fill", "Luggage"), ("passport", "person.text.rectangle.fill", "IdCard"),
+    ("beach", "beach.umbrella.fill", "TreePalm"), ("castle", "building.columns.circle.fill", "Castle"), ("city", "building.2.crop.circle.fill", "Building"),
+    ("factory", "building.fill", "Factory"), ("hospital", "cross.circle.fill", "Hospital"), ("plant", "leaf.arrow.triangle.circlepath", "Sprout"),
+    ("shovel", "hammer.circle.fill", "Shovel"), ("axe", "wrench.adjustable.fill", "Axe"), ("ruler", "ruler.fill", "Ruler"),
+    ("drill", "screwdriver.fill", "Drill"), ("plug", "powerplug.fill", "Plug"), ("ceiling-light", "lightbulb.led.fill", "LampCeiling"),
+    ("fan", "fan.fill", "Fan"), ("ac", "air.conditioner.horizontal.fill", "AirVent"), ("heater", "heater.vertical.fill", "Heater"),
+    ("thermometer", "thermometer.medium", "Thermometer"), ("shower", "shower.fill", "ShowerHead"), ("toilet", "toilet.fill", "Toilet"),
+    ("garage", "door.garage.closed", "Warehouse"), ("letter", "envelope.open.fill", "MailOpen"), ("send", "paperplane.fill", "Send"),
+    ("video", "video.fill", "Video"), ("photo", "photo.fill", "Image"), ("photos", "photo.on.rectangle.angled", "Images"),
+    ("scan", "camera.viewfinder", "Scan"), ("podcast", "dot.radiowaves.left.and.right", "Podcast"), ("radio", "radio.fill", "Radio"),
+    ("speaker", "hifispeaker.fill", "Speaker"), ("piano", "pianokeys", "Piano"), ("drum", "music.quarternote.3", "Drum"),
+    ("theater", "theatermasks.fill", "Drama"), ("clapper", "movieclapper.fill", "Clapperboard"), ("sports", "sportscourt.fill", "Volleyball"),
+    ("soccer", "soccerball", "Goal"), ("golf", "figure.golf", "LandPlot"), ("run", "figure.run", "PersonStanding"),
+    ("yoga", "figure.mind.and.body", "Flower2"), ("hike", "figure.hiking", "MountainSnow"), ("ski", "figure.skiing.downhill", "CableCar"),
+    ("fishing", "fish.circle.fill", "FishSymbol"), ("heartbeat", "waveform.path.ecg", "HeartPulse"), ("bandage", "bandage.fill", "Bandage"),
+    ("eye", "eye.fill", "Eye"), ("ear", "ear.fill", "Ear"), ("sleep", "zzz", "BedSingle"),
+    ("scale", "scalemass.fill", "Scale"), ("water", "drop.circle.fill", "GlassWater"), ("family", "figure.2.and.child.holdinghands", "UsersRound"),
+    ("couple", "heart.circle.fill", "HeartHandshake"), ("friends", "person.3.fill", "Contact"), ("party", "party.popper.fill", "PartyPopper"),
+    ("crown", "crown.fill", "Crown"), ("gem", "diamond.fill", "Gem"), ("lifebuoy", "lifepreserver.fill", "LifeBuoy"),
+    ("flashlight", "flashlight.on.fill", "Flashlight"), ("rain", "cloud.rain.fill", "CloudRain"), ("storm", "cloud.bolt.rain.fill", "CloudLightning"),
+    ("wind", "wind", "Wind"), ("rainbow", "rainbow", "Rainbow"), ("sunrise", "sunrise.fill", "Sunrise"),
+    ("sunset", "sunset.fill", "Sunset"), ("earth", "globe.americas.fill", "Earth"), ("recycle", "arrow.3.trianglepath", "Recycle"),
+    ("cpu", "cpu.fill", "Cpu"), ("server", "server.rack", "Server"), ("database", "cylinder.split.1x2.fill", "Database"),
+    ("keyboard", "keyboard.fill", "Keyboard"), ("mouse", "computermouse.fill", "Mouse"), ("monitor", "display", "Monitor"),
+    ("smartphone", "iphone", "Smartphone"), ("tablet", "ipad", "Tablet"), ("watch", "applewatch", "Watch"),
+    ("router", "wifi.router.fill", "Router"), ("bug", "ladybug.fill", "Bug"), ("terminal", "apple.terminal.fill", "SquareTerminal"),
+    ("unlock", "lock.open.fill", "LockOpen"), ("password", "key.horizontal.fill", "KeyRound"), ("charity", "hands.and.sparkles.fill", "HandHeart"),
+    ("volunteer", "hand.raised.fingers.spread.fill", "HandHelping"), ("handshake", "hands.clap.fill", "Handshake"), ("megaphone", "megaphone.fill", "Megaphone"),
+    ("finish", "flag.checkered", "FlagTriangleRight"), ("award", "rosette", "Award"), ("backpack", "backpack.fill", "Backpack"),
+    ("design", "pencil.and.ruler.fill", "PencilRuler"), ("brush", "paintbrush.pointed.fill", "Brush"), ("beauty", "comb.fill", "Sparkle"),
+    ("calendar-check", "calendar.badge.checkmark", "CalendarCheck"), ("calendar-clock", "calendar.badge.clock", "CalendarClock"), ("repeat", "repeat", "Repeat"),
+    ("timer", "timer", "Timer"), ("history", "clock.arrow.circlepath", "History"), ("infinity", "infinity", "Infinity"),
+    ("map-pin", "mappin.circle.fill", "MapPinned"), ("signpost", "signpost.right.fill", "Signpost"), ("taxi", "car.side.fill", "CarTaxiFront"),
+    ("ev", "bolt.car.fill", "PlugZap"), ("medical", "list.bullet.clipboard.fill", "ClipboardPlus"), ("baby-bottle", "waterbottle", "Milk"),
+    ("candle", "flame", "Flame"), ("bone", "pawprint.circle.fill", "Bone"), ("rabbit", "hare.fill", "Rabbit"),
+    ("turtle", "tortoise.fill", "Turtle"), ("snail", "ant.fill", "Snail"), ("shell", "seal.fill", "Shell"),
+    ("anchor", "ferry.fill", "Anchor"), ("rocket", "paperplane.circle.fill", "Rocket"), ("satellite", "antenna.radiowaves.left.and.right", "Satellite"),
+    ("cloud-upload", "icloud.and.arrow.up.fill", "CloudUpload"), ("download", "arrow.down.circle.fill", "Download"), ("share", "square.and.arrow.up.fill", "Share"),
+    ("printer-doc", "doc.richtext.fill", "FileImage"), ("music-list", "music.note.list", "ListMusic"), ("vinyl", "opticaldisc.fill", "Disc3"),
+    ("mask", "theatermask.and.paintbrush.fill", "VenetianMask"), ("ghost", "moon.haze.fill", "Ghost"), ("skull", "exclamationmark.octagon.fill", "Skull"),
+    ("tooth", "mouth.fill", "Smile"), ("syringe2", "cross.vial.fill", "TestTube"), ("leaf2", "laurel.leading", "Leaf"),
+]
+COLORS_MORE = [
+    "#1e3a8a", "#0369a1", "#0e7490", "#115e59", "#047857", "#15803d", "#3f6212", "#a16207",
+    "#b45309", "#c2410c", "#991b1b", "#9f1239", "#9d174d", "#86198f", "#6b21a8", "#3730a3",
+    "#93c5fd", "#7dd3fc", "#67e8f9", "#5eead4", "#86efac", "#bef264", "#fde047", "#fdba74",
+    "#fca5a5", "#f9a8d4", "#d8b4fe", "#a5b4fc", "#cbd5e1", "#d6d3d1", "#000000", "#525252",
+]
+
+COLORS += COLORS_MORE
 names = sorted({l for _, _, l in ICONS})
 assert len({n for n, _, _ in ICONS}) == len(ICONS), "duplicate names"
 ts = ["// Generated by scripts/icons.py; edit the table there.", "import {", "  " + ", ".join(names) + ",", "  type LucideIcon,", '} from "lucide-react";', "",
       "/** Category symbols (Lucide: open source, ISC license). The iPhone shows the same names as SF Symbols. */",
       "export const ICONS: Record<string, LucideIcon> = {"]
-ts += [f"  {k}: {l}," for k, _, l in ICONS]
+ts += [(f"  {k}: {l}," if k.isidentifier() else f"  \"{k}\": {l},") for k, _, l in ICONS]
 ts += ["};", "", "export const ICON_NAMES = Object.keys(ICONS);", "", "/** Category colors, shared with the iPhone app. */",
        "export const COLORS = [" + ", ".join(f'"{c}"' for c in COLORS) + "];", ""]
 open("src/lib/icons.ts", "w").write("\n".join(ts))

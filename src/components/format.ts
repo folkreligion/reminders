@@ -42,3 +42,15 @@ export function fromInputs(date: string, time: string): string | null {
   const [hh, mm] = (time || "09:00").split(":").map(Number);
   return new Date(y, m - 1, d, hh, mm).toISOString();
 }
+
+/** Quick time choices when adding or editing ("hour" = an hour from now). */
+export const TIME_PICKS: [string, string][] = [
+  ["In 1 hr", "hour"],
+  ["9 AM", "09:00"],
+  ["Noon", "12:00"],
+  ["3 PM", "15:00"],
+  ["6 PM", "18:00"],
+  ["9 PM", "21:00"],
+  ["Midnight", "00:00"],
+];
+

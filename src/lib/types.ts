@@ -28,6 +28,12 @@ export type ReminderDTO = {
   place: Place | null;
   /** Starred as a focus task. */
   focused: boolean;
+  /** Hand-arranged order within its list (lower first). */
+  position: number;
+  /** Set for a subtask: the reminder it belongs to. */
+  parentId: string | null;
+  /** A web page for it (a place's website, a product, an article). */
+  url: string | null;
   createdAt: string;
   /** Only present when the server loaded them (the list does; most updates don't). */
   photos?: PhotoDTO[];
@@ -47,7 +53,9 @@ export type CategoryDTO = {
   color: string;
   position: number;
   /** normal: dated reminders · list: dates hidden (books, movies) · kitchen: expiration dates */
-  kind: "normal" | "list" | "kitchen";
+  kind: CategoryKind;
+  /** Sections shown stacked ("list") or as a row of tabs ("row"). */
+  subLayout: "list" | "row";
   /** Set for a section of another category. */
   parentId: string | null;
   /** One-color symbol name from src/lib/icons.ts, or null. */
@@ -63,4 +71,29 @@ export type Place = {
   /** Meters. */
   radius: number;
   on: "arrive" | "leave";
+};
+
+/** normal: dated reminders · list: dates hidden · kitchen: leftovers and food that expires ·
+ * the rest are collections with their own page: long-term goals, recipes, places to go,
+ * media (screenshots of books, shows, things to buy…), groceries (sorted by aisle), daily. */
+export type CategoryKind = "normal" | "list" | "kitchen" | "longterm" | "recipes" | "places" | "media" | "groceries" | "daily";
+export const COLLECTION_KINDS: CategoryKind[] = ["longterm", "daily", "media", "places", "recipes", "groceries", "kitchen"];
+export const isCollection = (k: CategoryKind) => COLLECTION_KINDS.includes(k);
+
+/** Settings kept on the account, so every device and browser shares them. */
+export type Prefs = {
+  /** Sidebar / home groups that are folded up: "lists", "categories", "collections", or a category id. */
+  collapsed?: string[];
+  /** Turn on "nudge until done" for every new reminder that has a time. */
+  autoNudge?: boolean;
+  /** Default nudge interval, minutes. */
+  nudgeMinutes?: number;
+  /** Version of the built-in collections already created (so deleted ones stay deleted). */
+  seeded?: number;
+  /** Alarm sound name (see ALARM_SOUNDS). */
+  alarmSound?: string;
+  /** Morning summary notification. */
+  morning?: { on: boolean; time: string; lat?: number; lng?: number; place?: string };
+  /** Days a new leftover keeps, before the reminder (default 4). */
+  leftoverDays?: number;
 };

@@ -1,31 +1,32 @@
 "use client";
 import { useMemo, useState } from "react";
 import { format } from "date-fns";
-import { treeOrder } from "@/lib/category-tree";
 import { parseReminder } from "@/lib/parse";
 import type { CategoryDTO } from "@/lib/types";
 import type { Patch } from "./api";
-import { CatIcon } from "./CatIcon";
-import { fromInputs } from "./format";
+import { TwoLevelChips } from "./CategoryChooser";
+import { fromInputs, TIME_PICKS } from "./format";
 import { Modal } from "./Modal";
-import { useAllDayTime } from "./prefs";
+import { useAllDayTime, usePrefs } from "./prefs";
 import { NUDGE_CHOICES, nudgeLabel } from "./WhenSection";
 
 /** Where a new reminder starts: its list, and anything that list implies. */
 export type AddTarget = { categoryId: string | null; focused?: boolean; alarm?: boolean; day?: string; text?: string };
-export type CreateFn = (text: string, categoryId: string | null, opts: { day?: string; patch?: Patch; creator?: string }) => Promise<unknown>;
+export type CreateFn = (text: string, categoryId: string | null, opts: { day?: string; patch?: Patch; creator?: string; parentId?: string }) => Promise<unknown>;
 
 const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 /** The full "new reminder" form: date, time, alarm, nudge, list and focus up front. */
 export function AddModal({ target, categories, onClose, onCreate }: { target: AddTarget; categories: CategoryDTO[]; onClose: () => void; onCreate: CreateFn }) {
   const allDayTime = useAllDayTime();
+  const prefs = usePrefs();
   const [text, setText] = useState(target.text ?? "");
   // null = follow what's typed ("lunch friday 1pm"); set once the fields are changed by hand.
   const [manual, setManual] = useState<{ date: string; time: string; allDay: boolean } | null>(null);
   const [alarm, setAlarm] = useState<boolean | null>(target.alarm ?? null);
-  const [nag, setNag] = useState(false);
-  const [nagMinutes, setNagMinutes] = useState(120);
+  // null = follow Settings ("nudge everything with a time"); set once switched by hand.
+  const [nagPick, setNag] = useState<boolean | null>(null);
+  const [nagMinutes, setNagMinutes] = useState(prefs.nudgeMinutes ?? 60);
   const [categoryId, setCategoryId] = useState(target.categoryId);
   const [focused, setFocused] = useState(!!target.focused);
   const [busy, setBusy] = useState(false);
@@ -47,6 +48,23 @@ export function AddModal({ target, categories, onClose, onCreate }: { target: Ad
   const when = manual ?? detected;
   const alarmOn = alarm ?? !!parsed?.alarm;
   const edit = (p: Partial<typeof when>) => setManual({ ...when, ...p });
+  const nag = nagPick ?? (!!prefs.autoNudge && !!when.date);
+  /** Quick time picks: "in 1 hour" moves the date too; a clock time is today, or tomorrow once it's passed. */
+  const pickTime = (hhmm: string | "hour") => {
+    const now = new Date();
+    if (hhmm === "hour") {
+      const t = new Date(now.getTime() + 3_600_000);
+      return setManual({ date: format(t, "yyyy-MM-dd"), time: format(t, "HH:mm"), allDay: false });
+    }
+    const [h, m] = hhmm.split(":").map(Number);
+    let date = when.date;
+    if (!date) {
+      const t = new Date(now);
+      t.setHours(h, m, 0, 0);
+      date = format(t <= now ? new Date(t.getTime() + 86_400_000) : t, "yyyy-MM-dd");
+    }
+    setManual({ date, time: hhmm, allDay: false });
+  };
 
   const summary = when.date
     ? `${format(new Date(fromInputs(when.date, when.allDay ? allDayTime : when.time || allDayTime)!), "EEEE, MMMM d")}${when.allDay ? " · all day" : ` at ${format(new Date(fromInputs(when.date, when.time)!), "h:mm a")}`}`
@@ -64,6 +82,7 @@ export function AddModal({ target, categories, onClose, onCreate }: { target: Ad
     }
     if (alarm !== null && alarm !== !!parsed?.alarm) patch.alarm = alarm;
     if (nag) Object.assign(patch, { nag: true, nagMinutes });
+    else if (nagPick === false) patch.nag = false;
     if (focused) patch.focused = true;
     try {
       // A day list's date applies only when nothing else was typed or picked.
@@ -140,6 +159,12 @@ export function AddModal({ target, categories, onClose, onCreate }: { target: Ad
             ))}
             {when.date && <Chip onClick={() => setManual({ date: "", time: "", allDay: true })}>Clear</Chip>}
           </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="mr-0.5 text-xs text-neutral-500">Time:</span>
+            {TIME_PICKS.map(([l, t]) => (
+              <Chip key={l} on={!when.allDay && when.time === t} onClick={() => pickTime(t)}>{l}</Chip>
+            ))}
+          </div>
         </div>
 
         <div className={card}>
@@ -160,14 +185,7 @@ export function AddModal({ target, categories, onClose, onCreate }: { target: Ad
 
         <div className={card}>
           <span className={label}>List</span>
-          <div className="flex flex-wrap gap-1.5">
-            <CatChip on={categoryId === null} onClick={() => setCategoryId(null)}>Inbox</CatChip>
-            {treeOrder(categories).map(({ c, depth }) => (
-              <CatChip key={c.id} on={categoryId === c.id} onClick={() => setCategoryId(c.id)}>
-                <CatIcon c={c} size={depth ? 8 : 11} faded={!!depth} /> {c.name}
-              </CatChip>
-            ))}
-          </div>
+          <TwoLevelChips categories={categories} value={categoryId} onChange={setCategoryId} />
           {parsed?.categoryTag && <p className="text-xs text-neutral-500">Goes to #{parsed.categoryTag}, as typed.</p>}
           <Switch on={focused} onClick={() => setFocused(!focused)} title="★ Focus task" hint="Shows in Focus on the home page" />
         </div>
@@ -178,21 +196,13 @@ export function AddModal({ target, categories, onClose, onCreate }: { target: Ad
   );
 }
 
-function Chip({ children, onClick }: { children: React.ReactNode; onClick: () => void }) {
-  return (
-    <button type="button" onClick={onClick} className="rounded-full bg-black/5 px-2.5 py-1 text-xs font-medium hover:bg-black/10 dark:bg-white/10">
-      {children}
-    </button>
-  );
-}
-
-function CatChip({ children, on, onClick }: { children: React.ReactNode; on: boolean; onClick: () => void }) {
+function Chip({ children, onClick, on }: { children: React.ReactNode; onClick: () => void; on?: boolean }) {
   return (
     <button
       type="button"
       onClick={onClick}
       aria-pressed={on}
-      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${on ? "bg-teal-600 text-white" : "bg-black/5 hover:bg-black/10 dark:bg-white/10"}`}
+      className={`rounded-full px-2.5 py-1 text-xs font-medium ${on ? "bg-teal-600 text-white" : "bg-black/5 hover:bg-black/10 dark:bg-white/10"}`}
     >
       {children}
     </button>

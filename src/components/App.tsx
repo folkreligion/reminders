@@ -18,6 +18,9 @@ import { QuickAdd } from "./QuickAdd";
 import { ReminderRow } from "./ReminderRow";
 import { ReminderSheet } from "./ReminderSheet";
 import { AddModal, InlineAdd, type AddTarget, type CreateFn } from "./AddModal";
+import { SortableList } from "./Sortable";
+import { toggleCollapsed, usePrefs } from "./prefs";
+import { isCollection } from "@/lib/types";
 import { applySort, SortMenu, useSort, type SortPrefs } from "./sorting";
 
 const SIMPLE = ["home", "inbox", "today", "upcoming", "calendar", "logbook", "focus", "alarms", "places", "all"] as const;
@@ -134,6 +137,7 @@ export default function App() {
     setViewState(v);
     setDrawer(false);
     setOpenId(null);
+    setTab("all");
   };
 
   const catById = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
@@ -186,11 +190,11 @@ export default function App() {
   /** New reminder, then any settings the add form chose (alarm, nudge, focus, a hand-picked date). */
   const create: CreateFn = async (text, categoryId, opts) => {
     try {
-      let r = await api.add(text, categoryId, { day: opts.day, creator: opts.creator });
+      let r = await api.add(text, categoryId, { day: opts.day, creator: opts.creator, parentId: opts.parentId });
       if (opts.patch && Object.keys(opts.patch).length) r = { ...r, ...(await api.update(r.id, opts.patch)).reminder };
       setReminders((rs) => [...rs, r]);
       const cat = await categoryOf(r);
-      if (!isHere(r)) setToast({ msg: `Added to ${cat ? catLabel(cat, categories) : "Inbox"}` });
+      if (!isHere(r) && !opts.parentId) setToast({ msg: `Added to ${cat ? catLabel(cat, categories) : "Inbox"}` });
       return r;
     } catch (e) {
       setToast({ msg: (e as Error).message });
@@ -339,7 +343,8 @@ export default function App() {
   }
 
   // ---- derived lists ---------------------------------------------------
-  const visible = (r: ReminderDTO) => !r.completedAt || lingering.has(r.id);
+  // Steps (subtasks) show inside their reminder, not in lists.
+  const visible = (r: ReminderDTO) => (!r.completedAt || lingering.has(r.id)) && !r.parentId;
   const open = reminders.filter(visible);
   const eod = endOfToday();
   // Food that expires today (or already has) belongs in Today even if its reminder time passed.
@@ -353,8 +358,16 @@ export default function App() {
   // Kitchen items' reminder dates are just "a day before it expires": keep them
   // out of Upcoming and the calendar (they still show in Today when due).
   const isKitchen = (r: ReminderDTO) => !!r.categoryId && catById.get(r.categoryId)?.kind === "kitchen";
+  // Daily items repeat every day, so they'd dot every day of the calendar; they show in Today instead.
+  const onCalendar = (r: ReminderDTO) => !!r.dueAt && !r.parentId && !isKitchen(r) && catById.get(r.categoryId ?? "")?.kind !== "daily";
   const overdueCount = today.filter(isLate).length;
 
+  const stepsOf = new Map<string, ReminderDTO[]>();
+  for (const r of reminders)
+    if (r.parentId) stepsOf.set(r.parentId, [...(stepsOf.get(r.parentId) ?? []), r].sort((a, b) => +new Date(a.createdAt) - +new Date(b.createdAt)));
+  const prefs = usePrefs();
+  const folded = new Set(prefs.collapsed ?? []);
+  const [tab, setTab] = useState<string>("all");
   const rowProps = (r: ReminderDTO, showCategory: boolean) => ({
     r,
     categories,
@@ -366,7 +379,17 @@ export default function App() {
     onDelete: () => remove(r.id),
     onCreateCategory: createCategory,
     onPhotosChange: (photos: PhotoDTO[]) => setPhotos(r.id, photos),
+    steps: stepsOf.get(r.id) ?? [],
+    onAddStep: (title: string) => void create(title, r.categoryId, { parentId: r.id }).catch(() => {}),
+    onPatchStep: (id: string, p: Patch) => patch(id, p),
+    onDeleteStep: (id: string) => remove(id),
   });
+  const reorderReminders = (ids: string[]) => {
+    const pos = new Map(ids.map((id, i) => [id, i]));
+    setReminders((rs) => rs.map((r) => (pos.has(r.id) ? { ...r, position: pos.get(r.id)! } : r)));
+    api.reorder("reminders", ids).catch((e) => setToast({ msg: (e as Error).message }));
+  };
+  const listProps = { row: rowProps, reorder: sort.order === "manual" ? reorderReminders : undefined };
 
   const byDue = (a: ReminderDTO, b: ReminderDTO) =>
     (a.dueAt ? +new Date(a.dueAt) : Infinity) - (b.dueAt ? +new Date(b.dueAt) : Infinity) ||
@@ -404,13 +427,14 @@ export default function App() {
           calendar={
             <CalendarView
               compact
-              reminders={reminders.filter((r) => r.dueAt && !isKitchen(r))}
+              reminders={reminders.filter(onCalendar)}
               categories={categories}
               onPickDay={(d) => setView({ kind: "day", date: dayStr(d) })}
             />
           }
           categories={categories}
           countFor={(ids) => open.filter((r) => r.categoryId && ids.has(r.categoryId)).length}
+          quickAdd={<QuickAdd categories={categories} defaultCategory={null} onAdd={add} onAddPhoto={addPhoto} />}
           go={setView}
           onNewCategory={newCategory}
         />
@@ -420,7 +444,7 @@ export default function App() {
       title = "Inbox";
       body = (
         <>
-          <List row={rowProps} items={sorted(inbox)} empty="Inbox zero. Anything you add without a list, by email or with Siri lands here." />
+          <List {...listProps} items={sorted(inbox)} empty="Inbox zero. Anything you add without a list, by email or with Siri lands here." />
           {inline({ categoryId: null })}
         </>
       );
@@ -437,11 +461,11 @@ export default function App() {
           {overdue.length > 0 && (
             <>
               <SectionHead className="text-[#e4572e]">Overdue</SectionHead>
-              <List row={rowProps} items={overdue} />
+              <List {...listProps} items={overdue} />
               <SectionHead>Today</SectionHead>
             </>
           )}
-          <List row={rowProps} items={rest} empty={overdue.length ? undefined : "Nothing due today."} />
+          <List {...listProps} items={rest} empty={overdue.length ? undefined : "Nothing due today."} />
           {inline(fabTarget, "Add for today")}
         </>
       );
@@ -451,7 +475,7 @@ export default function App() {
       title = "Upcoming";
       const later = open.filter((r) => r.dueAt && new Date(r.dueAt) > eod && !isKitchen(r));
       if (sort.order !== "due") {
-        body = <List row={rowProps} items={sorted(later)} empty="Nothing scheduled after today." />;
+        body = <List {...listProps} items={sorted(later)} empty="Nothing scheduled after today." />;
         break;
       }
       const groups: { label: string; day: string; items: ReminderDTO[] }[] = [];
@@ -467,7 +491,7 @@ export default function App() {
         groups.map((g) => (
           <div key={g.label}>
             <SectionHead>{g.label}</SectionHead>
-            <List row={rowProps} items={g.items} />
+            <List {...listProps} items={g.items} />
             {inline({ categoryId: null, day: g.day }, `Add for ${g.label.split(" · ")[0]}`)}
           </div>
         ))
@@ -480,10 +504,10 @@ export default function App() {
       const d = new Date(`${view.date}T12:00:00`);
       title = format(d, "EEEE, MMM d");
       fabTarget = { categoryId: null, day: view.date };
-      const items = reminders.filter((r) => r.dueAt && (!r.completedAt || lingering.has(r.id)) && dayStr(new Date(r.dueAt)) === view.date);
+      const items = reminders.filter((r) => r.dueAt && !r.parentId && (!r.completedAt || lingering.has(r.id)) && dayStr(new Date(r.dueAt)) === view.date);
       body = (
         <>
-          <List row={rowProps} items={sorted(items)} empty="Nothing on this day." />
+          <List {...listProps} items={sorted(items)} empty="Nothing on this day." />
           {inline(fabTarget, `Add for ${format(d, "EEE, MMM d")}`)}
         </>
       );
@@ -494,7 +518,7 @@ export default function App() {
       fabTarget = { categoryId: null, focused: true };
       body = (
         <>
-          <List row={rowProps} items={sorted(focusList)} empty="Nothing in Focus. Open a reminder and tap ☆ to add it here." />
+          <List {...listProps} items={sorted(focusList)} empty="Nothing in Focus. Open a reminder and tap ☆ to add it here." />
           {inline(fabTarget, "Add a focus task")}
         </>
       );
@@ -504,7 +528,7 @@ export default function App() {
       fabTarget = { categoryId: null, alarm: true };
       body = (
         <>
-          <List row={rowProps} items={sorted(alarmList)} empty="No alarms. Turn on Alarm when you add a reminder, or type “!alarm”." />
+          <List {...listProps} items={sorted(alarmList)} empty="No alarms. Turn on Alarm when you add a reminder, or type “!alarm”." />
           {inline(fabTarget, "Add an alarm, e.g. “6:30am gym”")}
         </>
       );
@@ -513,7 +537,7 @@ export default function App() {
       title = "Places";
       body = (
         <>
-          <List row={rowProps} items={sorted(placeList)} />
+          <List {...listProps} items={sorted(placeList)} />
           <p className="px-2 py-6 text-center text-sm text-neutral-400">
             {placeList.length ? "" : "No location reminders yet. "}Reminders for when you arrive at or leave a place are set in the iPhone app.
           </p>
@@ -525,7 +549,7 @@ export default function App() {
       if (!sort.grouped) {
         body = (
           <>
-            <List row={rowProps} items={sorted(open)} empty="Nothing to do. Nice." />
+            <List {...listProps} items={sorted(open)} empty="Nothing to do. Nice." />
             {inline({ categoryId: null })}
           </>
         );
@@ -543,7 +567,7 @@ export default function App() {
                 {c?.name ?? "Inbox"}
               </button>
             </SectionHead>
-            <List row={rowProps} items={sorted(items)} showCategory={false} />
+            <List {...listProps} items={sorted(items)} showCategory={false} />
             {inline({ categoryId: c?.id ?? null }, `Add to ${c?.name ?? "Inbox"}`)}
           </div>
         );
@@ -555,11 +579,11 @@ export default function App() {
       canSort = false;
       body = (
         <CalendarView
-          reminders={reminders.filter((r) => r.dueAt && !isKitchen(r))}
+          reminders={reminders.filter(onCalendar)}
           categories={categories}
           renderList={(items, projected, day) => (
             <>
-              <List row={rowProps} items={items.sort(byDue)} empty={projected.length ? undefined : "Nothing on this day."} />
+              <List {...listProps} items={items.sort(byDue)} empty={projected.length ? undefined : "Nothing on this day."} />
               {projected.map((e) => (
                 <div key={e.r.id + e.at.toISOString()} className="flex items-center gap-3 px-2 py-2 text-neutral-400">
                   <span className="h-[22px] w-[22px] rounded-[7px] border-2 border-dashed border-neutral-300 dark:border-neutral-700" />
@@ -577,9 +601,9 @@ export default function App() {
       title = "Done";
       canSort = false;
       const done = reminders
-        .filter((r) => r.completedAt)
+        .filter((r) => r.completedAt && !r.parentId)
         .sort((a, b) => +new Date(b.completedAt!) - +new Date(a.completedAt!));
-      body = <List row={rowProps} items={done} empty="Completed reminders from the last 30 days show up here." />;
+      body = <List {...listProps} items={done} empty="Completed reminders from the last 30 days show up here." />;
       break;
     }
     case "category":
@@ -590,9 +614,36 @@ export default function App() {
           <KitchenView row={rowProps} items={open.filter((r) => r.categoryId && familyIds.has(r.categoryId))} />
           {inline(fabTarget, "Add food, e.g. “milk exp 12/20”")}
         </>
+      ) : currentCategory && sections.length && currentCategory.subLayout === "row" ? (
+        <>
+          <SectionLayoutToggle c={currentCategory} onChange={(subLayout) => updateCategoryLocal(currentCategory, { subLayout })} />
+          <div className="mb-2 flex gap-1.5 overflow-x-auto pb-1">
+            {[{ id: "all", name: "All" }, { id: currentCategory.id, name: "General" }, ...sections].map((s) => (
+              <button
+                key={s.id}
+                onClick={() => setTab(s.id)}
+                className={`shrink-0 rounded-full px-3 py-1.5 text-sm font-bold ${tab === s.id ? "bg-teal-600 text-white" : "bg-white ring-1 ring-black/5 dark:bg-[#13233a] dark:ring-white/10"}`}
+              >
+                {s.name}
+                <span className="ml-1.5 font-normal opacity-60">
+                  {open.filter((r) => (s.id === "all" ? r.categoryId && familyIds.has(r.categoryId) : r.categoryId === s.id)).length}
+                </span>
+              </button>
+            ))}
+          </div>
+          <List
+            {...listProps}
+            items={sorted(open.filter((r) => r.categoryId && (tab === "all" || !familyIds.has(tab) ? familyIds.has(r.categoryId) : r.categoryId === tab)))}
+            showCategory={tab === "all" || !familyIds.has(tab)}
+            empty="Nothing here yet."
+          />
+          {inline({ categoryId: familyIds.has(tab) ? tab : currentCategory.id }, `Add to ${familyIds.has(tab) ? catById.get(tab)?.name : currentCategory.name}`)}
+          <AddSection parent={currentCategory} onAdd={addSection} />
+        </>
       ) : currentCategory && sections.length ? (
         <>
-          <List row={rowProps} items={sorted(open.filter((r) => r.categoryId === view.id))} showCategory={false} />
+          <SectionLayoutToggle c={currentCategory} onChange={(subLayout) => updateCategoryLocal(currentCategory, { subLayout })} />
+          <List {...listProps} items={sorted(open.filter((r) => r.categoryId === view.id))} showCategory={false} />
           {inline(fabTarget, `Add to ${currentCategory.name}`)}
           {sections.map((s) => {
             const items = sorted(open.filter((r) => r.categoryId === s.id));
@@ -604,7 +655,7 @@ export default function App() {
                     {s.name}
                   </button>
                 </SectionHead>
-                <List row={rowProps} items={items} showCategory={false} />
+                <List {...listProps} items={items} showCategory={false} />
                 {inline({ categoryId: s.id }, `Add to ${s.name}`)}
               </div>
             );
@@ -614,7 +665,7 @@ export default function App() {
       ) : currentCategory ? (
         <>
           <List
-            row={rowProps}
+            {...listProps}
             items={sorted(open.filter((r) => r.categoryId === view.id))}
             showCategory={false}
             empty={`Nothing in ${currentCategory.name} yet.`}
@@ -626,6 +677,11 @@ export default function App() {
         <p className="py-10 text-center text-sm text-neutral-400">This category no longer exists.</p>
       ) : null;
       break;
+  }
+
+  async function updateCategoryLocal(c: CategoryDTO, p: Partial<CategoryDTO>) {
+    setCategories((cs) => cs.map((x) => (x.id === c.id ? { ...x, ...p } : x)));
+    await api.updateCategory(c.id, p).catch((e) => setToast({ msg: (e as Error).message }));
   }
 
   async function newCategory() {
@@ -642,6 +698,8 @@ export default function App() {
         <Wordmark className="text-2xl" />
       </button>
       <NavItem active={view.kind === "home"} onClick={() => setView({ kind: "home" })} icon={<HomeIcon className="text-teal-600" />}>Home</NavItem>
+      <GroupHead k="lists" folded={folded}>Lists</GroupHead>
+      {!folded.has("lists") && (<>
       <NavItem active={view.kind === "today"} onClick={() => setView({ kind: "today" })} icon={<StarIcon className="text-amber-500" />} count={today.length} alert={overdueCount > 0}>Today</NavItem>
       <NavItem active={view.kind === "upcoming"} onClick={() => setView({ kind: "upcoming" })} icon={<UpcomingIcon className="text-rose-500" />}>Upcoming</NavItem>
       <NavItem active={view.kind === "focus"} onClick={() => setView({ kind: "focus" })} icon={<span className="w-[18px] text-center text-amber-500">★</span>} count={focusList.length}>Focus</NavItem>
@@ -650,25 +708,47 @@ export default function App() {
       <NavItem active={view.kind === "inbox"} onClick={() => setView({ kind: "inbox" })} icon={<InboxIcon className="text-teal-600" />} count={inbox.length}>Inbox</NavItem>
       <NavItem active={view.kind === "all"} onClick={() => setView({ kind: "all" })} icon={<LogIcon className="text-[#0b2545] dark:text-sky-300" />} count={open.length}>All</NavItem>
       <NavItem active={view.kind === "calendar"} onClick={() => setView({ kind: "calendar" })} icon={<CalendarIcon className="text-violet-500" />}>Calendar</NavItem>
+      </>)}
 
-      <div className="mb-1 mt-5 px-2 text-[11px] font-semibold uppercase tracking-wide text-neutral-400">Categories</div>
-      {order.map(({ c, depth }, i) => {
-        const ids = new Set([c.id, ...(depth === 0 ? sectionsOf(categories, c.id).map((s) => s.id) : [])]);
-        return (
-          <div key={c.id} className={depth ? "pl-5 font-semibold" : i ? "mt-1 border-t border-black/10 pt-1 dark:border-white/10" : ""}>
-            <NavItem
-              active={view.kind === "category" && view.id === c.id}
-              onClick={() => setView({ kind: "category", id: c.id })}
-              icon={
-                <span className="flex w-[18px] justify-center"><CatIcon c={c} size={depth ? 8 : 12} faded={!!depth} /></span>
-              }
-              count={open.filter((r) => r.categoryId && ids.has(r.categoryId)).length}
-            >
-              {c.name}
-            </NavItem>
-          </div>
-        );
-      })}
+      {(["categories", "collections"] as const).map((group) => (
+        <div key={group}>
+          <GroupHead k={group} folded={folded}>{group === "categories" ? "Categories" : "Collections"}</GroupHead>
+          {!folded.has(group) &&
+            order
+              .filter(({ c, depth }) => {
+                const top = depth ? catById.get(c.parentId!) : c;
+                return !!top && isCollection(top.kind) === (group === "collections") && !(depth && folded.has(c.parentId!));
+              })
+              .map(({ c, depth }, i) => {
+                const secs = depth === 0 ? sectionsOf(categories, c.id) : [];
+                const ids = new Set([c.id, ...secs.map((s) => s.id)]);
+                return (
+                  <div key={c.id} className={`flex items-center ${depth ? "pl-5 font-semibold" : i ? "mt-1 border-t border-black/10 pt-1 dark:border-white/10" : ""}`}>
+                    <div className="min-w-0 flex-1">
+                      <NavItem
+                        active={view.kind === "category" && view.id === c.id}
+                        onClick={() => setView({ kind: "category", id: c.id })}
+                        icon={<span className="flex w-[18px] justify-center"><CatIcon c={c} size={depth ? 8 : 12} faded={!!depth} /></span>}
+                        count={open.filter((r) => r.categoryId && ids.has(r.categoryId)).length}
+                      >
+                        {c.name}
+                      </NavItem>
+                    </div>
+                    {secs.length > 0 && (
+                      <button
+                        onClick={() => toggleCollapsed(c.id)}
+                        aria-label={folded.has(c.id) ? `Show sections of ${c.name}` : `Hide sections of ${c.name}`}
+                        aria-expanded={!folded.has(c.id)}
+                        className="rounded-md px-1.5 py-1 text-xs text-neutral-400 hover:bg-black/5 dark:hover:bg-white/10"
+                      >
+                        <span className={`inline-block transition-transform ${folded.has(c.id) ? "" : "rotate-90"}`}>›</span>
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+        </div>
+      ))}
       <button
         onClick={newCategory}
         className="flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-neutral-500 hover:bg-black/5 dark:hover:bg-white/10"
@@ -818,12 +898,24 @@ function List({
   row,
   showCategory = true,
   empty,
+  reorder,
 }: {
   items: ReminderDTO[];
   row: (r: ReminderDTO, showCategory: boolean) => RowProps;
   showCategory?: boolean;
   empty?: string;
+  /** Set in "my order": drag handles, and the new order is saved. */
+  reorder?: (ids: string[]) => void;
 }) {
+  if (items.length && reorder)
+    return (
+      <SortableList
+        items={items}
+        onReorder={reorder}
+        className="divide-y divide-black/5 dark:divide-white/5"
+        render={(r, handle) => <ReminderRow {...row(r, showCategory)} handle={handle} />}
+      />
+    );
   if (items.length)
     return (
       <ul className="divide-y divide-black/5 dark:divide-white/5">
@@ -969,7 +1061,9 @@ function Home({
   countFor,
   go,
   onNewCategory,
+  quickAdd,
 }: {
+  quickAdd: React.ReactNode;
   counts: Counts;
   calendar: React.ReactNode;
   categories: CategoryDTO[];
@@ -991,6 +1085,7 @@ function Home({
   return (
     <div className="space-y-4">
       <p className="px-1 text-sm font-semibold text-neutral-500">{format(new Date(), "EEEE, MMMM d")}</p>
+      {quickAdd}
       <div className={card}>{calendar}</div>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {tiles.map((t) => (
@@ -1011,7 +1106,7 @@ function Home({
           <h2 className="text-base font-bold">Categories</h2>
           <button onClick={onNewCategory} className="rounded-full px-2 py-0.5 text-sm font-semibold text-teal-700 hover:bg-teal-50 dark:text-teal-400 dark:hover:bg-teal-950">+ New</button>
         </div>
-        {treeOrder(categories).map(({ c, depth }, i) => {
+        {treeOrder(categories.filter((c) => !isCollection((c.parentId ? categories.find((p) => p.id === c.parentId) : c)?.kind ?? "normal"))).map(({ c, depth }, i) => {
           const ids = new Set([c.id, ...(depth === 0 ? sectionsOf(categories, c.id).map((s) => s.id) : [])]);
           const n = countFor(ids);
           return (
@@ -1030,6 +1125,68 @@ function Home({
         })}
         {!categories.length && <p className="py-3 text-sm text-neutral-400">No categories yet.</p>}
       </div>
+      <div className={card}>
+        <h2 className="mb-2 text-base font-bold">Collections</h2>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {categories
+            .filter((c) => !c.parentId && isCollection(c.kind))
+            .sort((a, b) => a.position - b.position)
+            .map((c) => {
+              const ids = new Set([c.id, ...sectionsOf(categories, c.id).map((s) => s.id)]);
+              const n = countFor(ids);
+              return (
+                <button
+                  key={c.id}
+                  onClick={() => go({ kind: "category", id: c.id })}
+                  className="flex items-center gap-2 rounded-2xl p-2.5 text-left transition hover:brightness-95"
+                  style={{ background: c.color + "1f" }}
+                >
+                  <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white dark:bg-black/30">
+                    <CatIcon c={c} size={16} />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-bold">{c.name}</span>
+                    <span className="block text-xs text-neutral-500">{n} item{n === 1 ? "" : "s"}</span>
+                  </span>
+                </button>
+              );
+            })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** A sidebar group title that folds its group away (remembered on the account, so every device matches). */
+function GroupHead({ k, folded, children }: { k: string; folded: Set<string>; children: React.ReactNode }) {
+  const isFolded = folded.has(k);
+  return (
+    <button
+      onClick={() => toggleCollapsed(k)}
+      aria-expanded={!isFolded}
+      className="mb-1 mt-4 flex w-full items-center gap-1 px-2 text-left text-[11px] font-semibold uppercase tracking-wide text-neutral-400 hover:text-neutral-600"
+    >
+      <span className={`inline-block transition-transform ${isFolded ? "" : "rotate-90"}`}>›</span>
+      {children}
+    </button>
+  );
+}
+
+/** Sections shown stacked, or as a row of tabs. */
+function SectionLayoutToggle({ c, onChange }: { c: CategoryDTO; onChange: (l: "list" | "row") => void }) {
+  return (
+    <div className="mb-2 flex items-center justify-end gap-1 text-xs text-neutral-500">
+      Sections:
+      {(["list", "row"] as const).map((l) => (
+        <button
+          key={l}
+          onClick={() => onChange(l)}
+          aria-pressed={c.subLayout === l}
+          className={`rounded-full px-2 py-0.5 font-semibold ${c.subLayout === l ? "bg-teal-600 text-white" : "hover:bg-black/5"}`}
+        >
+          {l === "list" ? "☰ Stacked" : "▭ Tabs"}
+        </button>
+      ))}
     </div>
   );
 }

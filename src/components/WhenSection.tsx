@@ -7,6 +7,7 @@ import { useAllDayTime } from "./prefs";
 import type { ReminderDTO } from "@/lib/types";
 import type { Patch } from "./api";
 import { fromInputs, toInputs } from "./format";
+import { TIME_PICKS } from "./format";
 import { BellIcon, CalendarIcon, RepeatIcon, SnoozeIcon } from "./Icons";
 import { snoozeOptions } from "./snooze";
 
@@ -92,6 +93,24 @@ export function WhenSection({ r, onPatch, field }: { r: ReminderDTO; onPatch: (p
           <QuickBtn onClick={() => setDue(at9(nextMonday(new Date())), true)}>Next week</QuickBtn>
           <QuickBtn onClick={() => setDue(addHours(new Date(), 1), false)}>In 1 hour</QuickBtn>
           {r.dueAt && <QuickBtn onClick={() => setDue(null)}>Clear</QuickBtn>}
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-xs text-neutral-500">Time:</span>
+          {TIME_PICKS.filter(([, t]) => t !== "hour").map(([l, t]) => (
+            <QuickBtn
+              key={l}
+              onClick={() => {
+                const [h, m] = t.split(":").map(Number);
+                const now = new Date();
+                const d = due ? new Date(due) : new Date(now);
+                d.setHours(h, m, 0, 0);
+                if (!due && d <= now) d.setDate(d.getDate() + 1);
+                setDue(d, false);
+              }}
+            >
+              {l}
+            </QuickBtn>
+          ))}
         </div>
         <div className="flex items-center gap-2">
           <RepeatIcon />

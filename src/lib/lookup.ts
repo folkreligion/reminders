@@ -399,7 +399,7 @@ export const bookFromTyped = (text: string) => mediaFromTyped(text, "book");
 
 /** What a list category holds, going by its name: Books, Movies, TV. */
 export function mediaKindOf(c: { kind: string; name: string } | null | undefined): Kind | null {
-  if (!c || c.kind !== "list") return null;
+  if (!c || (c.kind !== "list" && c.kind !== "media")) return null;
   if (/\b(books?|read|reading|to read|novels?)\b/i.test(c.name)) return "book";
   if (/\b(movies?|films?|cinema)\b/i.test(c.name)) return "movie";
   if (/\b(tv|shows?|series|television)\b/i.test(c.name)) return "show";

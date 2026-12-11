@@ -3,10 +3,11 @@ import { useEffect, useRef, useState } from "react";
 import type { ReminderDTO } from "@/lib/types";
 import { isOverdue } from "./format";
 
-export type SortOrder = "due" | "newest" | "oldest" | "title" | "category";
+export type SortOrder = "manual" | "due" | "newest" | "oldest" | "title" | "category";
 export type SortPrefs = { order: SortOrder; triggeredFirst: boolean; grouped: boolean };
 
 const LABELS: Record<SortOrder, string> = {
+  manual: "My order (drag)",
   due: "Due date",
   newest: "Newest added",
   oldest: "Oldest added",
@@ -45,6 +46,7 @@ export function applySort(items: ReminderDTO[], p: SortPrefs, catRank: (id: stri
   const due = (r: ReminderDTO) => (r.dueAt ? +new Date(r.dueAt) : Infinity);
   const created = (r: ReminderDTO) => +new Date(r.createdAt);
   const cmp: Record<SortOrder, (a: ReminderDTO, b: ReminderDTO) => number> = {
+    manual: (a, b) => a.position - b.position || created(a) - created(b),
     due: (a, b) => due(a) - due(b) || created(a) - created(b),
     newest: (a, b) => created(b) - created(a),
     oldest: (a, b) => created(a) - created(b),
@@ -52,7 +54,7 @@ export function applySort(items: ReminderDTO[], p: SortPrefs, catRank: (id: stri
     category: (a, b) => catRank(a.categoryId) - catRank(b.categoryId) || due(a) - due(b),
   };
   return [...items].sort(
-    (a, b) => (p.triggeredFirst ? Number(isTriggered(b)) - Number(isTriggered(a)) : 0) || cmp[p.order](a, b),
+    (a, b) => (p.triggeredFirst && p.order !== "manual" ? Number(isTriggered(b)) - Number(isTriggered(a)) : 0) || cmp[p.order](a, b),
   );
 }
 

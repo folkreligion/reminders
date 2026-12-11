@@ -39,12 +39,73 @@ export function toDTO(r: Reminder, photos?: PhotoDTO[]): ReminderDTO {
     storage: r.storage ?? null,
     place: r.place ?? null,
     focused: r.focused ?? false,
+    position: r.position ?? 0,
+    parentId: r.parentId ?? null,
+    url: r.url ?? null,
     createdAt: r.createdAt.toISOString(),
   };
 }
 
 export function categoryDTO(c: Category): CategoryDTO {
-  return { id: c.id, name: c.name, color: c.color, position: c.position, kind: c.kind, parentId: c.parentId, icon: c.icon ?? null };
+  return {
+    id: c.id,
+    name: c.name,
+    color: c.color,
+    position: c.position,
+    kind: c.kind,
+    parentId: c.parentId,
+    icon: c.icon ?? null,
+    subLayout: c.subLayout ?? "list",
+  };
+}
+
+/** Built-in collections, created once per account (deleting one keeps it gone). */
+const COLLECTIONS: { kind: CategoryKind; name: string; icon: string; color: string; sections?: [string, string][] }[] = [
+  { kind: "longterm", name: "Long-term", icon: "hourglass", color: "#4f46e5" },
+  { kind: "daily", name: "Daily", icon: "sunrise", color: "#f59e0b" },
+  {
+    kind: "media",
+    name: "Media",
+    icon: "photos",
+    color: "#c026d3",
+    sections: [["Books to read", "book"], ["Movies to watch", "film"], ["Shows to watch", "tv"], ["Things to buy", "cart"], ["Websites", "website"]],
+  },
+  { kind: "places", name: "Places to Go", icon: "map", color: "#16a34a" },
+  { kind: "recipes", name: "Recipes", icon: "chef", color: "#ea580c" },
+  { kind: "groceries", name: "Groceries", icon: "basket", color: "#0f8b8d" },
+  { kind: "kitchen", name: "Leftovers", icon: "kitchen", color: "#e4572e" },
+];
+const SEED_VERSION = 1;
+
+export async function ensureCollections(user: User) {
+  if ((user.prefs?.seeded ?? 0) >= SEED_VERSION) return false;
+  const db = await getDb();
+  const all = await listCategories(user.id);
+  let position = all.filter((c) => !c.parentId).reduce((m, c) => Math.max(m, c.position + 1), 0);
+  for (const col of COLLECTIONS) {
+    if (all.some((c) => c.kind === col.kind && !c.parentId)) continue;
+    const [parent] = await db
+      .insert(categories)
+      .values({ userId: user.id, name: col.name, color: col.color, icon: col.icon, kind: col.kind, position: position++ })
+      .returning();
+    for (const [i, [name, icon]] of (col.sections ?? []).entries())
+      await db.insert(categories).values({ userId: user.id, name, color: col.color, icon, kind: col.kind, parentId: parent.id, position: i });
+  }
+  await db
+    .update(schema.users)
+    .set({ prefs: { ...(user.prefs ?? {}), seeded: SEED_VERSION } })
+    .where(eq(schema.users.id, user.id));
+  return true;
+}
+
+/** Puts the given reminders (or categories) in this order. */
+export async function reorder(userId: string, table: "reminders" | "categories", ids: string[]) {
+  const db = await getDb();
+  const t = table === "reminders" ? reminders : categories;
+  await db.transaction(async (tx) => {
+    for (const [i, id] of ids.entries())
+      await tx.update(t).set({ position: i }).where(and(eq(t.id, id), eq(t.userId, userId)));
+  });
 }
 
 export async function listCategories(userId: string) {
@@ -122,7 +183,7 @@ export async function resolveCategoryTag(userId: string, tag: string, contextId?
 export async function createFromText(
   user: User,
   text: string,
-  opts: { source?: string; categoryId?: string | null; notes?: string; title?: string; creator?: string; day?: string } = {},
+  opts: { source?: string; categoryId?: string | null; notes?: string; title?: string; creator?: string; day?: string; parentId?: string | null } = {},
 ) {
   const parsed = parseReminder(text, { timezone: user.timezone, allDayTime: user.allDayTime });
   // No date typed, but added from a day's list: that day, as an all-day reminder.
@@ -152,7 +213,20 @@ export async function createFromText(
     const m = mediaFromTyped(title, media ?? "book", opts.creator);
     if (m) ({ title, notes } = m);
   }
+  // Daily: shows up every day until you take it off the list.
+  if (category?.kind === "daily" && !kitchen) {
+    parsed.recurrence ??= { freq: "daily", interval: 1 };
+    if (!parsed.dueAt) {
+      const now = new TZDate(Date.now(), user.timezone);
+      const [h, min] = parseHHMM(user.allDayTime);
+      parsed.dueAt = new Date(new TZDate(now.getFullYear(), now.getMonth(), now.getDate(), h, min, user.timezone).getTime());
+      parsed.allDay = true;
+    }
+  }
   const db = await getDb();
+  // A step of another reminder goes in the same list.
+  const parentId = opts.parentId ? (await getReminder(user.id, opts.parentId))?.id : null;
+  if (opts.parentId && !parentId) throw new Error("Unknown reminder");
   const [r] = await db
     .insert(reminders)
     .values({
@@ -168,6 +242,12 @@ export async function createFromText(
       expiresOn: kitchen?.expiresOn ?? null,
       storage: kitchen?.storage ?? null,
       alarm: parsed.alarm ?? false,
+      // "Nudge until done" for everything with a time, if that's turned on in Settings.
+      ...(user.prefs?.autoNudge && parsed.dueAt && !kitchen ? { nag: true } : {}),
+      nagMinutes: user.prefs?.nudgeMinutes ?? 60,
+      position: Date.now() / 1000, // after anything arranged by hand
+      parentId: parentId ?? null,
+      url: findUrl(text) ?? findUrl(notes),
       source: opts.source ?? "app",
     })
     .returning();
@@ -231,6 +311,9 @@ export type ReminderPatch = Partial<{
   storage: Storage | null;
   place: Place | null;
   focused: boolean;
+  position: number;
+  parentId: string | null;
+  url: string | null;
 }>;
 
 export async function updateReminder(user: User, id: string, patch: ReminderPatch) {
@@ -255,6 +338,13 @@ export async function updateReminder(user: User, id: string, patch: ReminderPatc
   if (patch.storage !== undefined) set.storage = patch.storage;
   if (patch.place !== undefined) set.place = patch.place;
   if (patch.focused !== undefined) set.focused = patch.focused;
+  if (patch.position !== undefined) set.position = patch.position;
+  if (patch.url !== undefined) set.url = patch.url?.trim() || null;
+  if (patch.parentId !== undefined) {
+    if (patch.parentId === id) throw new Error("Unknown reminder");
+    if (patch.parentId && !(await getReminder(user.id, patch.parentId))) throw new Error("Unknown reminder");
+    set.parentId = patch.parentId;
+  }
   if ((patch.expiresOn !== undefined || patch.storage !== undefined) && patch.dueAt === undefined) {
     const expiresOn = patch.expiresOn !== undefined ? patch.expiresOn : current.expiresOn;
     if (patch.expiresOn !== undefined) set.expiresOn = patch.expiresOn;
@@ -321,6 +411,9 @@ export async function updateReminder(user: User, id: string, patch: ReminderPatc
             alerts: set.alerts ?? current.alerts,
             place: set.place !== undefined ? set.place : current.place,
             focused: set.focused ?? current.focused,
+            position: current.position,
+            parentId: current.parentId,
+            url: set.url !== undefined ? set.url : current.url,
             previousId: current.id,
             source: current.source,
           })
@@ -379,4 +472,10 @@ export async function moveAllDayReminders(user: User, allDayTime: string) {
     moved++;
   }
   return moved;
+}
+
+/** The first web address in some text, if any. */
+export function findUrl(text: string): string | null {
+  const m = text.match(/\bhttps?:\/\/[^\s<>"')]+/i);
+  return m ? m[0].replace(/[.,;:!?]+$/, "") : null;
 }

@@ -1,11 +1,30 @@
 import bcrypt from "bcryptjs";
 import { eq } from "drizzle-orm";
+import { z } from "zod";
 import { getDb, schema } from "@/db";
 import { handler, HttpError, requireUser } from "@/lib/auth";
 import { validTz } from "@/lib/tz";
 import { moveAllDayReminders } from "@/lib/reminders";
 
 export const dynamic = "force-dynamic";
+
+// Settings shared by all your devices; each one given replaces the old value.
+const PrefsPatch = z
+  .object({
+    collapsed: z.array(z.string().max(60)).max(200),
+    autoNudge: z.boolean(),
+    nudgeMinutes: z.number().int().min(5).max(1440),
+    alarmSound: z.string().regex(/^[a-z0-9-]{1,30}$/),
+    morning: z.object({
+      on: z.boolean(),
+      time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+      lat: z.number().min(-90).max(90).optional(),
+      lng: z.number().min(-180).max(180).optional(),
+      place: z.string().max(120).optional(),
+    }),
+    leftoverDays: z.number().int().min(1).max(30),
+  })
+  .partial();
 
 export const GET = handler(async (req: Request) => {
   const u = await requireUser();
@@ -20,6 +39,7 @@ export const GET = handler(async (req: Request) => {
     vapidPublicKey: process.env.VAPID_PUBLIC_KEY ?? null,
     timerAlarm: u.timerAlarm,
     allDayTime: u.allDayTime,
+    prefs: u.prefs ?? {},
     signupsOpen: process.env.ALLOW_SIGNUPS !== "false",
   });
 });
@@ -34,7 +54,13 @@ export const DELETE = handler(async () => {
 
 export const PATCH = handler(async (req: Request) => {
   const u = await requireUser();
-  const body = (await req.json().catch(() => ({}))) as { timezone?: string; timerAlarm?: unknown; allDayTime?: unknown; newPassword?: unknown };
+  const body = (await req.json().catch(() => ({}))) as {
+    timezone?: string;
+    timerAlarm?: unknown;
+    allDayTime?: unknown;
+    newPassword?: unknown;
+    prefs?: unknown;
+  };
   const set: Partial<typeof schema.users.$inferInsert> = {};
   if (body.timezone !== undefined) {
     const tz = validTz(body.timezone);
@@ -52,6 +78,11 @@ export const PATCH = handler(async (req: Request) => {
     if (typeof body.newPassword !== "string" || body.newPassword.length < 8 || body.newPassword.length > 200)
       throw new HttpError(400, "Use at least 8 characters");
     set.passwordHash = await bcrypt.hash(body.newPassword, 10);
+  }
+  if (body.prefs !== undefined) {
+    const p = PrefsPatch.safeParse(body.prefs);
+    if (!p.success) throw new HttpError(400, "Invalid settings");
+    set.prefs = { ...(u.prefs ?? {}), ...p.data };
   }
   if (!Object.keys(set).length) throw new HttpError(400, "Nothing to change");
   const db = await getDb();

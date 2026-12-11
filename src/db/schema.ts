@@ -3,6 +3,7 @@ import {
   boolean,
   customType,
   date,
+  doublePrecision,
   index,
   integer,
   jsonb,
@@ -12,11 +13,11 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import type { Recurrence } from "@/lib/recurrence";
-import type { Place } from "@/lib/types";
+import type { CategoryKind, Place, Prefs } from "@/lib/types";
 
 const ts = (name: string) => timestamp(name, { withTimezone: true });
 
-export type CategoryKind = "normal" | "list" | "kitchen";
+export type { CategoryKind };
 
 export const users = pgTable("users", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -29,6 +30,8 @@ export const users = pgTable("users", {
   timerAlarm: boolean("timer_alarm").notNull().default(true),
   // When all-day reminders (a date with no time) go off, "HH:MM" local time.
   allDayTime: text("all_day_time").notNull().default("09:00"),
+  // Settings that follow you to every device (sidebar groups, nudge defaults, alarm sound…).
+  prefs: jsonb("prefs").$type<Prefs>().notNull().default({}),
   createdAt: ts("created_at").notNull().defaultNow(),
 });
 
@@ -50,6 +53,8 @@ export const categories = pgTable(
     parentId: uuid("parent_id").references((): AnyPgColumn => categories.id, { onDelete: "set null" }),
     // A one-color symbol shown next to the name (see src/lib/icons.ts), e.g. "home".
     icon: text("icon"),
+    // How its sections show on its page: stacked lists, or a row of tabs.
+    subLayout: text("sub_layout").$type<"list" | "row">().notNull().default("list"),
     createdAt: ts("created_at").notNull().defaultNow(),
   },
   (t) => [index("categories_user_idx").on(t.userId)],
@@ -98,6 +103,12 @@ export const reminders = pgTable(
     place: jsonb("place").$type<Place>(),
     // Starred as a focus task: collected in the Focus list.
     focused: boolean("focused").notNull().default(false),
+    // Hand-arranged order (drag and drop) within its list.
+    position: doublePrecision("position").notNull().default(0),
+    // A step of another reminder (subtask).
+    parentId: uuid("parent_id").references((): AnyPgColumn => reminders.id, { onDelete: "cascade" }),
+    // Web page for it: a place's site, a product page, an article.
+    url: text("url"),
     createdAt: ts("created_at").notNull().defaultNow(),
     updatedAt: ts("updated_at").notNull().defaultNow(),
   },

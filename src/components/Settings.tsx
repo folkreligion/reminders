@@ -1,13 +1,14 @@
 "use client";
 import { ColorPicker, IconPicker } from "./CatIcon";
+import { SortableList } from "./Sortable";
+import { NUDGE_CHOICES, nudgeLabel } from "./WhenSection";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import type { CategoryDTO } from "@/lib/types";
-import { treeOrder } from "@/lib/category-tree";
 import { api } from "./api";
 import { ChevronLeft, TrashIcon } from "./Icons";
 import { clockLabel } from "@/lib/alerts";
-import { setAllDayTime } from "./prefs";
+import { savePrefs, setAllDayTime, usePrefs } from "./prefs";
 
 type Me = {
   email: string;
@@ -51,6 +52,10 @@ export default function Settings() {
 
       <Section title="All-day reminders" id="all-day">
         <AllDayTime initial={me.allDayTime} />
+      </Section>
+
+      <Section title="Nudges">
+        <NudgeDefaults />
       </Section>
 
       <Section title="Alarms">
@@ -448,17 +453,6 @@ function Categories({ cats, setCats }: { cats: CategoryDTO[]; setCats: (c: Categ
       setErr((e as Error).message);
     }
   };
-  // Move among its siblings (top-level categories, or sections of the same parent).
-  const move = async (c: CategoryDTO, dir: -1 | 1) => {
-    const siblings = cats.filter((x) => (x.parentId ?? null) === (c.parentId ?? null)).sort((a, b) => a.position - b.position);
-    const i = siblings.findIndex((x) => x.id === c.id);
-    const j = i + dir;
-    if (j < 0 || j >= siblings.length) return;
-    [siblings[i], siblings[j]] = [siblings[j], siblings[i]];
-    const pos = new Map(siblings.map((x, k) => [x.id, k]));
-    setCats(cats.map((x) => (pos.has(x.id) ? { ...x, position: pos.get(x.id)! } : x)));
-    await Promise.all(siblings.map((x, k) => api.updateCategory(x.id, { position: k })));
-  };
   const addSection = async (parent: CategoryDTO) => {
     const n = prompt(`New section of ${parent.name} (e.g. Basement)`);
     if (!n?.trim()) return;
@@ -469,13 +463,19 @@ function Categories({ cats, setCats }: { cats: CategoryDTO[]; setCats: (c: Categ
       setErr((e as Error).message);
     }
   };
-  const top = cats.filter((c) => !c.parentId);
-  return (
-    <div className="space-y-2">
-      {treeOrder(cats).map(({ c, depth }) => {
+  const top = cats.filter((c) => !c.parentId).sort((a, b) => a.position - b.position);
+  const sectionsOf = (id: string) => cats.filter((c) => c.parentId === id).sort((a, b) => a.position - b.position);
+  // Drag and drop among siblings.
+  const reorder = async (ids: string[]) => {
+    const pos = new Map(ids.map((id, i) => [id, i]));
+    setCats(cats.map((x) => (pos.has(x.id) ? { ...x, position: pos.get(x.id)! } : x)));
+    await api.reorder("categories", ids).catch((e) => setErr((e as Error).message));
+  };
+  const row = (c: CategoryDTO, depth: number, handle: React.ReactNode) => {
         const hasSections = cats.some((x) => x.parentId === c.id);
         return (
-          <div key={c.id} className={`flex flex-wrap items-center gap-x-2 gap-y-1 ${depth ? "border-l-2 border-black/10 pl-4 dark:border-white/15" : ""}`}>
+          <div className={`flex flex-wrap items-center gap-x-2 gap-y-1 py-1 ${depth ? "border-l-2 border-black/10 pl-4 dark:border-white/15" : ""}`}>
+            {handle}
             <IconPicker c={c} onPick={(icon) => update(c, { icon })} />
             <ColorPicker label={`Color for ${c.name}`} value={c.color} onPick={(color) => update(c, { color })} />
             <input
@@ -484,8 +484,6 @@ function Categories({ cats, setCats }: { cats: CategoryDTO[]; setCats: (c: Categ
               aria-label="Name"
               className="min-w-0 flex-1 rounded-lg border border-transparent bg-transparent px-2 py-1 text-sm hover:border-black/10 focus:border-teal-500 focus:outline-none dark:hover:border-white/15"
             />
-            <button aria-label="Move up" onClick={() => move(c, -1)} className="px-1 text-neutral-400 hover:text-neutral-700">↑</button>
-            <button aria-label="Move down" onClick={() => move(c, 1)} className="px-1 text-neutral-400 hover:text-neutral-700">↓</button>
             <button
               aria-label={`Delete ${c.name}`}
               onClick={async () => {
@@ -509,7 +507,13 @@ function Categories({ cats, setCats }: { cats: CategoryDTO[]; setCats: (c: Categ
               >
                 <option value="normal">Reminders</option>
                 <option value="list">List (dates hidden)</option>
-                <option value="kitchen">Kitchen</option>
+                <option value="kitchen">Leftovers / kitchen</option>
+                <option value="longterm">Long-term</option>
+                <option value="daily">Daily</option>
+                <option value="media">Media &amp; screenshots</option>
+                <option value="places">Places to go</option>
+                <option value="recipes">Recipes</option>
+                <option value="groceries">Groceries</option>
               </select>
               {!hasSections && (
                 <select
@@ -534,7 +538,24 @@ function Categories({ cats, setCats }: { cats: CategoryDTO[]; setCats: (c: Categ
             </div>
           </div>
         );
-      })}
+  };
+  return (
+    <div className="space-y-2">
+      <p className="text-xs text-neutral-500">Drag ⠿ to reorder categories, and sections within their category.</p>
+      <SortableList
+        as="div"
+        items={top}
+        onReorder={reorder}
+        className="space-y-1"
+        render={(c, handle) => (
+          <div className="rounded-xl bg-black/[0.02] p-1 dark:bg-white/[0.03]">
+            {row(c, 0, handle)}
+            {sectionsOf(c.id).length > 0 && (
+              <SortableList as="div" items={sectionsOf(c.id)} onReorder={reorder} className="ml-6" render={(s, h) => row(s, 1, h)} />
+            )}
+          </div>
+        )}
+      />
       {err && <p className="text-sm text-red-600">{err}</p>}
       <form
         className="flex gap-2 pt-2"
@@ -582,6 +603,35 @@ function TimeZone({ current, onSaved }: { current: string; onSaved: () => void }
         </p>
       )}
       <p className="mt-2 text-xs text-neutral-500">Used to read times in reminders sent by email or Siri.</p>
+    </div>
+  );
+}
+
+/** Turn "nudge until done" on for new reminders, and how often it nudges. */
+function NudgeDefaults() {
+  const prefs = usePrefs();
+  return (
+    <div className="space-y-3 text-sm">
+      <label className="flex items-center justify-between gap-3">
+        <span>
+          <span className="block font-medium">Nudge new reminders automatically</span>
+          <span className="block text-xs text-neutral-500">Anything with a time keeps reminding you until you check it off. You can still turn it off per reminder.</span>
+        </span>
+        <input type="checkbox" checked={!!prefs.autoNudge} onChange={(e) => savePrefs({ autoNudge: e.target.checked })} className="h-5 w-5 accent-teal-600" />
+      </label>
+      <label className="flex items-center justify-between gap-3">
+        <span className="font-medium">Nudge every</span>
+        <select
+          value={prefs.nudgeMinutes ?? 60}
+          onChange={(e) => savePrefs({ nudgeMinutes: Number(e.target.value) })}
+          className="rounded-lg border border-black/10 bg-transparent px-2 py-1.5 dark:border-white/15"
+        >
+          {NUDGE_CHOICES.map((m) => (
+            <option key={m} value={m}>{nudgeLabel(m)}</option>
+          ))}
+        </select>
+      </label>
+      <p className="text-xs text-neutral-500">Applies on this website and the iPhone app.</p>
     </div>
   );
 }
