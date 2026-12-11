@@ -111,12 +111,32 @@ final class Store {
             }
             reminders.append(r)
             if r.categoryId != categoryId && parentId == nil { toast = "Added to \(categories.label(for: r.categoryId))" }
+            if isPlaces(r.categoryId), r.spot == nil { Task { await locate(r) } }
             reschedule()
             return r
         } catch {
             show(error)
             return nil
         }
+    }
+
+    /// In Places to Go (or one of its sections).
+    func isPlaces(_ categoryId: String?) -> Bool {
+        guard let c = categories.first(where: { $0.id == categoryId }) else { return false }
+        if c.kind == "places" { return true }
+        return categories.first { $0.id == c.parentId }?.kind == "places"
+    }
+
+    /// Puts a new place on the map, with its website when Maps knows it.
+    func locate(_ r: Reminder) async {
+        let near = Spots.center(reminders.filter { isPlaces($0.categoryId) })
+        guard let hit = await Spots.search(r.title, near: near).first else {
+            toast = "Couldn't find “\(r.title)” on the map"
+            return
+        }
+        var f: [String: Any] = ["spot": hit.spot.json]
+        if r.url == nil, let w = hit.website { f["url"] = w }
+        await update(r.id, f)
     }
 
     private struct PhotoResult: Decodable {

@@ -13,6 +13,7 @@ import { dayLabel, endOfToday } from "./format";
 import { CalendarIcon, GearIcon, InboxIcon, LogIcon, MenuIcon, PlusIcon, StarIcon, UpcomingIcon } from "./Icons";
 import { STORAGE_ICON, STORAGE_LABEL, STORAGES } from "@/lib/kitchen";
 import { aisleOf, AISLES } from "@/lib/aisles";
+import { centerOf, findSpots, PlacesMap } from "./Places";
 import { catLabel, sectionsOf, treeOrder } from "@/lib/category-tree";
 import { todayLocal } from "./Kitchen";
 import { readText, recentMatches, shrinkImage, uploadPhoto } from "./photo-tools";
@@ -189,6 +190,16 @@ export default function App() {
     await create(text, categoryId, { creator: extra.creator });
   }
 
+  /** Places to Go: find a new place on the map (and its website). */
+  async function locate(r: ReminderDTO) {
+    const [hit] = await findSpots(r.title, centerOf(reminders)).catch(() => []);
+    if (!hit) {
+      setToast({ msg: `Couldn’t find “${r.title}” on the map`, action: { label: "Search", run: () => reveal(r) } });
+      return;
+    }
+    patch(r.id, { spot: hit.spot, ...(hit.website && !r.url ? { url: hit.website } : {}) });
+  }
+
   /** New reminder, then any settings the add form chose (alarm, nudge, focus, a hand-picked date). */
   const create: CreateFn = async (text, categoryId, opts) => {
     try {
@@ -197,6 +208,7 @@ export default function App() {
       setReminders((rs) => [...rs, r]);
       const cat = await categoryOf(r);
       if (!isHere(r) && !opts.parentId) setToast({ msg: `Added to ${cat ? catLabel(cat, categories) : "Inbox"}` });
+      if (cat && (cat.kind === "places" || catById.get(cat.parentId ?? "")?.kind === "places") && !r.spot) locate(r);
       return r;
     } catch (e) {
       setToast({ msg: (e as Error).message });
@@ -621,6 +633,13 @@ export default function App() {
         <>
           <KitchenView row={rowProps} items={open.filter((r) => r.categoryId && familyIds.has(r.categoryId))} />
           {inline(fabTarget, "Add food, e.g. “milk exp 12/20”")}
+        </>
+      ) : currentCategory?.kind === "places" ? (
+        <>
+          <PlacesMap items={open.filter((r) => r.categoryId && familyIds.has(r.categoryId))} onOpen={(r) => setOpenId(r.id)} />
+          {inline(fabTarget, "Add a place, e.g. “Blue Bottle Coffee Oakland”")}
+          <List {...listProps} items={sorted(open.filter((r) => r.categoryId && familyIds.has(r.categoryId)))} showCategory={sections.length > 0} empty="No places yet." />
+          <AddSection parent={currentCategory} onAdd={addSection} />
         </>
       ) : currentCategory?.kind === "groceries" ? (
         <>

@@ -85,6 +85,13 @@
       "when": 1797010202015,
       "tag": "0011_round3",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797011461546,
+      "tag": "0012_places_spot",
+      "breakpoints": true
     }
   ]
 }

@@ -13,7 +13,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import type { Recurrence } from "@/lib/recurrence";
-import type { CategoryKind, Place, Prefs } from "@/lib/types";
+import type { CategoryKind, Place, Prefs, Spot } from "@/lib/types";
 
 const ts = (name: string) => timestamp(name, { withTimezone: true });
 
@@ -109,6 +109,8 @@ export const reminders = pgTable(
     parentId: uuid("parent_id").references((): AnyPgColumn => reminders.id, { onDelete: "cascade" }),
     // Web page for it: a place's site, a product page, an article.
     url: text("url"),
+    /** Where it is, for Places to Go (not a reminder trigger like `place`). */
+    spot: jsonb("spot").$type<Spot>(),
     createdAt: ts("created_at").notNull().defaultNow(),
     updatedAt: ts("updated_at").notNull().defaultNow(),
   },

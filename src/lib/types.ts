@@ -34,6 +34,8 @@ export type ReminderDTO = {
   parentId: string | null;
   /** A web page for it (a place's website, a product, an article). */
   url: string | null;
+  /** Where it is on the map (Places to Go). */
+  spot: Spot | null;
   createdAt: string;
   /** Only present when the server loaded them (the list does; most updates don't). */
   photos?: PhotoDTO[];
@@ -61,6 +63,9 @@ export type CategoryDTO = {
   /** One-color symbol name from src/lib/icons.ts, or null. */
   icon: string | null;
 };
+
+/** A location on the map, without any reminder attached. */
+export type Spot = { name: string; address?: string; lat: number; lng: number };
 
 export type Place = {
   name: string;

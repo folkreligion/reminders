@@ -64,6 +64,8 @@ struct Reminder: Codable, Identifiable, Hashable, Sendable {
     var parentId: String?
     /// A web page for it (a place's site, a product, an article).
     var url: String?
+    /// Where it is on the map (Places to Go).
+    var spot: Spot?
     var createdAt: Date
 
     var isDone: Bool { completedAt != nil }
@@ -84,6 +86,20 @@ struct Place: Codable, Hashable, Sendable {
 
     var json: [String: Any] {
         var d: [String: Any] = ["name": name, "lat": lat, "lng": lng, "radius": radius, "on": on]
+        if let address, !address.isEmpty { d["address"] = address }
+        return d
+    }
+}
+
+/// A location on the map, without a reminder attached (Places to Go).
+struct Spot: Codable, Hashable, Sendable {
+    var name: String
+    var address: String?
+    var lat: Double
+    var lng: Double
+
+    var json: [String: Any] {
+        var d: [String: Any] = ["name": name, "lat": lat, "lng": lng]
         if let address, !address.isEmpty { d["address"] = address }
         return d
     }

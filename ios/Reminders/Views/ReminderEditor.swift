@@ -1,4 +1,5 @@
 import SwiftUI
+import MapKit
 
 /// Edits one reminder. Changes are saved when you leave the screen.
 struct ReminderEditor: View {
@@ -64,6 +65,10 @@ struct ReminderEditor: View {
                         }
                     }
                 }
+            }
+
+            if store.isPlaces(r.wrappedValue.categoryId) || r.wrappedValue.spot != nil {
+                SpotSection(r: r)
             }
 
             if store.categories.first(where: { $0.id == r.wrappedValue.categoryId })?.kind == "kitchen" {
@@ -225,6 +230,8 @@ struct ReminderEditor: View {
         if d.place != o.place { f["place"] = d.place?.json ?? NSNull() }
         if d.focused != o.focused { f["focused"] = d.focused }
         if d.categoryId != o.categoryId { f["categoryId"] = d.categoryId ?? NSNull() }
+        if d.spot != o.spot { f["spot"] = d.spot?.json ?? NSNull() }
+        if d.url != o.url { f["url"] = d.url ?? NSNull() }
         if d.expiresOn != o.expiresOn { f["expiresOn"] = d.expiresOn ?? NSNull() }
         if d.storage != o.storage { f["storage"] = d.storage ?? NSNull() }
         if d.isDone != o.isDone { f["completed"] = d.isDone }
@@ -309,5 +316,79 @@ struct KitchenSection: View {
 
     static func inDays(_ n: Int) -> String {
         DateFormatter.day.string(from: Calendar.current.date(byAdding: .day, value: n, to: Date()) ?? Date())
+    }
+}
+
+/// Places to Go: where it is, its website, and directions.
+struct SpotSection: View {
+    @Binding var r: Reminder
+    @Environment(Store.self) private var store
+    @Environment(\.openURL) private var openURL
+    @State private var search = PlaceSearch()
+    @State private var searching = false
+
+    var body: some View {
+        Section {
+            if let s = r.spot {
+                VStack(alignment: .leading, spacing: 2) {
+                    Label(s.name, systemImage: "mappin.circle.fill").font(.body.weight(.medium))
+                    if let a = s.address { Text(a).font(.caption).foregroundStyle(.secondary) }
+                }
+            }
+            if searching {
+                TextField("Search Maps", text: $search.query)
+                    .textInputAutocapitalization(.words)
+                ForEach(search.results.prefix(6), id: \.self) { c in
+                    Button {
+                        Task {
+                            if let f = await Spots.resolve(c) {
+                                r.spot = f.spot
+                                if (r.url ?? "").isEmpty, let w = f.website { r.url = w }
+                            }
+                            searching = false
+                            search.query = ""
+                        }
+                    } label: {
+                        VStack(alignment: .leading) {
+                            Text(c.title).foregroundStyle(.primary)
+                            if !c.subtitle.isEmpty { Text(c.subtitle).font(.caption).foregroundStyle(.secondary) }
+                        }
+                    }
+                }
+            } else {
+                Button(r.spot == nil ? "Find on the map" : "Change location", systemImage: "magnifyingglass") {
+                    search.query = r.title
+                    searching = true
+                }
+                if r.spot != nil {
+                    Button("Remove location", systemImage: "xmark.circle", role: .destructive) { r.spot = nil }
+                }
+            }
+            TextField("Website", text: Binding(
+                get: { r.url ?? "" },
+                set: { v in
+                    let t = v.trimmingCharacters(in: .whitespaces)
+                    r.url = t.isEmpty ? nil : t
+                }
+            ))
+            .keyboardType(.URL)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            HStack {
+                if let u = Spots.directions(r) {
+                    Button("Directions", systemImage: "arrow.triangle.turn.up.right.diamond.fill") { openURL(u) }
+                        .buttonStyle(.borderless)
+                }
+                Spacer()
+                if let s = r.url, let u = URL(string: s.hasPrefix("http") ? s : "https://\(s)") {
+                    Button("Website", systemImage: "globe") { openURL(u) }
+                        .buttonStyle(.borderless)
+                }
+            }
+        } header: {
+            Text("Place")
+        } footer: {
+            Text("Directions open in Google Maps.")
+        }
     }
 }

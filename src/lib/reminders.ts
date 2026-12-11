@@ -9,7 +9,7 @@ import { parseHHMM, parseReminder } from "./parse";
 import { TZDate } from "@date-fns/tz";
 import { nextOccurrence, type Recurrence } from "./recurrence";
 import { normalizeAlerts, pruneTimes } from "./alerts";
-import type { CategoryDTO, PhotoDTO, Place, ReminderDTO } from "./types";
+import type { CategoryDTO, PhotoDTO, Place, ReminderDTO, Spot } from "./types";
 
 const { reminders, categories } = schema;
 
@@ -42,6 +42,7 @@ export function toDTO(r: Reminder, photos?: PhotoDTO[]): ReminderDTO {
     position: r.position ?? 0,
     parentId: r.parentId ?? null,
     url: r.url ?? null,
+    spot: r.spot ?? null,
     createdAt: r.createdAt.toISOString(),
   };
 }
@@ -57,6 +58,13 @@ export function categoryDTO(c: Category): CategoryDTO {
     icon: c.icon ?? null,
     subLayout: c.subLayout ?? "list",
   };
+}
+
+async function isLeftoversParent(c: Category) {
+  if (!c.parentId) return false;
+  const db = await getDb();
+  const [p] = await db.select({ name: categories.name }).from(categories).where(eq(categories.id, c.parentId));
+  return !!p && /leftover/i.test(p.name);
 }
 
 /** Built-in collections, created once per account (deleting one keeps it gone). */
@@ -75,13 +83,20 @@ const COLLECTIONS: { kind: CategoryKind; name: string; icon: string; color: stri
   { kind: "groceries", name: "Groceries", icon: "basket", color: "#0f8b8d" },
   { kind: "kitchen", name: "Leftovers", icon: "kitchen", color: "#e4572e" },
 ];
-const SEED_VERSION = 1;
+const SEED_VERSION = 2;
 
 export async function ensureCollections(user: User) {
   if ((user.prefs?.seeded ?? 0) >= SEED_VERSION) return false;
   const db = await getDb();
   const all = await listCategories(user.id);
   let position = all.filter((c) => !c.parentId).reduce((m, c) => Math.max(m, c.position + 1), 0);
+  // An older Kitchen list: give it a Leftovers section (items there remind after a few days).
+  const kitchenTop = all.find((c) => c.kind === "kitchen" && !c.parentId);
+  if (kitchenTop && !all.some((c) => /leftover/i.test(c.name)))
+    await db.insert(categories).values({
+      userId: user.id, name: "Leftovers", color: kitchenTop.color, icon: "pot", kind: "kitchen", parentId: kitchenTop.id,
+      position: all.filter((c) => c.parentId === kitchenTop.id).length,
+    });
   for (const col of COLLECTIONS) {
     if (all.some((c) => c.kind === col.kind && !c.parentId)) continue;
     const [parent] = await db
@@ -208,7 +223,7 @@ export async function createFromText(
       ? kitchenDetails(text, parsed, {
           timezone: user.timezone,
           leftoverDays: user.prefs?.leftoverDays,
-          leftovers: /leftover/i.test(category.name),
+          leftovers: /leftover/i.test(category.name) || (await isLeftoversParent(category)),
         })
       : null;
   let title = ((kitchen && ownTitle ? kitchen.title : ownTitle) || opts.title?.trim() || parsed.title).slice(0, 500);
@@ -317,6 +332,7 @@ export type ReminderPatch = Partial<{
   expiresOn: string | null;
   storage: Storage | null;
   place: Place | null;
+  spot: Spot | null;
   focused: boolean;
   position: number;
   parentId: string | null;
@@ -344,6 +360,7 @@ export async function updateReminder(user: User, id: string, patch: ReminderPatc
   if (patch.categoryId !== undefined) set.categoryId = patch.categoryId;
   if (patch.storage !== undefined) set.storage = patch.storage;
   if (patch.place !== undefined) set.place = patch.place;
+  if (patch.spot !== undefined) set.spot = patch.spot;
   if (patch.focused !== undefined) set.focused = patch.focused;
   if (patch.position !== undefined) set.position = patch.position;
   if (patch.url !== undefined) set.url = patch.url?.trim() || null;
@@ -421,6 +438,7 @@ export async function updateReminder(user: User, id: string, patch: ReminderPatc
             position: current.position,
             parentId: current.parentId,
             url: set.url !== undefined ? set.url : current.url,
+            spot: set.spot !== undefined ? set.spot : current.spot,
             previousId: current.id,
             source: current.source,
           })

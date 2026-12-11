@@ -11,6 +11,7 @@ import { nudgeLabel, WhenSection } from "./WhenSection";
 import { CatIcon } from "./CatIcon";
 import { Modal } from "./Modal";
 import { ExpiryBadge, KitchenFields } from "./Kitchen";
+import { directionsUrl, SpotField } from "./Places";
 import { STORAGE_ICON, STORAGE_LABEL } from "@/lib/kitchen";
 import { catLabel, treeOrder } from "@/lib/category-tree";
 import { hasActiveTimer, SnoozeMenu, TimerBadge } from "./snooze";
@@ -206,7 +207,7 @@ export function ReminderRow(props: Props) {
 }
 
 function Meta({ r, cat, catName, overdue }: { r: ReminderDTO; cat: CategoryDTO | null; catName: string; overdue: boolean }) {
-  if (!r.dueAt && !r.expiresOn && !cat && !r.nag && !r.alarm && !r.place && !r.focused && r.source !== "email" && !r.notes) return null;
+  if (!r.dueAt && !r.expiresOn && !cat && !r.nag && !r.alarm && !r.place && !r.spot && !r.focused && r.source !== "email" && !r.notes) return null;
   return (
     <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-neutral-500">
       {r.expiresOn && !r.completedAt ? (
@@ -222,6 +223,16 @@ function Meta({ r, cat, catName, overdue }: { r: ReminderDTO; cat: CategoryDTO |
       {r.focused && !r.completedAt && <span className="text-amber-500" title="Focus task">★ focus</span>}
       {r.place && (
         <span title={r.place.address}>📍 {r.place.on === "arrive" ? "Arriving at" : "Leaving"} {r.place.name}</span>
+      )}
+      {r.spot && (
+        <a href={directionsUrl(r)} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="font-medium text-teal-700 hover:underline dark:text-teal-300" title={r.spot.address}>
+          📍 Directions
+        </a>
+      )}
+      {r.url && (cat?.kind === "places" || r.spot) && (
+        <a href={r.url} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="font-medium text-teal-700 hover:underline dark:text-teal-300">
+          🌐 Website
+        </a>
       )}
       {r.storage && cat && (
         <span>{STORAGE_ICON[r.storage]} {STORAGE_LABEL[r.storage]}</span>
@@ -353,6 +364,7 @@ function Editor(props: Props) {
       <PhotoPanel r={r} onPatch={onPatch} onPhotosChange={onPhotosChange} findMatches={kind !== "kitchen"} />
 
       {kind === "kitchen" && <KitchenFields r={r} onPatch={onPatch} field={field} />}
+      {(kind === "places" || r.spot) && <SpotField r={r} onPatch={onPatch} field={field} near={null} />}
 
       <WhenSection r={r} onPatch={onPatch} field={field} />
 

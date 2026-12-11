@@ -1,4 +1,5 @@
 import SwiftUI
+import MapKit
 
 struct ReminderListView: View {
     let filter: ListFilter
@@ -61,7 +62,20 @@ struct ReminderListView: View {
                         .listRowBackground(Color.clear)
                 }
             }
-            if let category, category.kind == "groceries" {
+            if let category, category.kind == "places" {
+                Section {
+                    PlacesMapView(items: items)
+                        .frame(height: 260)
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                }
+                Section {
+                    if items.isEmpty { Text("Add a place, like “Blue Bottle Coffee Oakland”. It's found on the map for you.").foregroundStyle(.secondary) }
+                    rows(items)
+                    InlineAdd(categoryId: category.id, placeholder: "Add a place")
+                }
+            } else if let category, category.kind == "groceries" {
                 // Sorted into store aisles, in the order you'd walk them.
                 let byAisle = Dictionary(grouping: items) { Aisles.of($0.title).key }
                 if items.isEmpty {
@@ -353,6 +367,7 @@ struct ReminderRow: View {
     let reminder: Reminder
     var showCategory = true
     @Environment(Store.self) private var store
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         let r = reminder
@@ -407,6 +422,14 @@ struct ReminderRow: View {
             if r.nag { Image(systemName: "bell.and.waves.left.and.right").foregroundStyle(Theme.amber) }
             if r.recurrence != nil { Image(systemName: "repeat") }
             if let p = r.place { Label(p.name, systemImage: "mappin").lineLimit(1) }
+            if r.spot != nil, let u = Spots.directions(r) {
+                Button { openURL(u) } label: { Label("Directions", systemImage: "arrow.triangle.turn.up.right.diamond.fill") }
+                    .buttonStyle(.borderless).foregroundStyle(Theme.tide)
+            }
+            if r.spot != nil, let s = r.url, let u = URL(string: s) {
+                Button { openURL(u) } label: { Label("Website", systemImage: "globe") }
+                    .buttonStyle(.borderless).foregroundStyle(Theme.tide)
+            }
             if let e = r.expiresOn { Text("Expires \(e)") }
             if showCategory, r.categoryId != nil {
                 let c = store.categories.first { $0.id == r.categoryId }
@@ -419,5 +442,39 @@ struct ReminderRow: View {
         .labelStyle(.titleAndIcon)
         .font(.caption)
         .foregroundStyle(.secondary)
+    }
+}
+
+/// Places to Go: every saved place as a pin; tapping one opens it.
+struct PlacesMapView: View {
+    let items: [Reminder]
+    @Environment(Router.self) private var router
+    @State private var selected: String?
+    @State private var position: MapCameraPosition = .automatic
+
+    var body: some View {
+        let spots = items.filter { $0.spot != nil }
+        Map(position: $position, selection: $selected) {
+            ForEach(spots) { r in
+                Marker(r.title, systemImage: "mappin", coordinate: CLLocationCoordinate2D(latitude: r.spot!.lat, longitude: r.spot!.lng))
+                    .tint(Theme.tide)
+                    .tag(r.id)
+            }
+            UserAnnotation()
+        }
+        .mapControls { MapUserLocationButton(); MapCompass() }
+        .overlay(alignment: .bottom) {
+            if spots.isEmpty {
+                Text("Add a place and it shows up here")
+                    .font(.caption).padding(.horizontal, 10).padding(.vertical, 5)
+                    .background(.thinMaterial, in: Capsule()).padding(.bottom, 10)
+            }
+        }
+        .onChange(of: selected) { _, id in
+            guard let id else { return }
+            router.editing = EditTarget(id: id)
+            selected = nil
+        }
+        .onChange(of: spots.map(\.id)) { _, _ in position = .automatic }
     }
 }

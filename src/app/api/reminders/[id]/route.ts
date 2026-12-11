@@ -32,6 +32,14 @@ const Patch = z
     position: z.number().finite(),
     parentId: z.string().uuid().nullable(),
     url: z.string().max(2000).nullable(),
+    spot: z
+      .object({
+        name: z.string().trim().min(1).max(200),
+        address: z.string().trim().max(300).optional(),
+        lat: z.number().min(-90).max(90),
+        lng: z.number().min(-180).max(180),
+      })
+      .nullable(),
     place: z
       .object({
         name: z.string().trim().min(1).max(200),
