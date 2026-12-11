@@ -20,7 +20,7 @@ import { todayLocal } from "./Kitchen";
 import { readText, recentMatches, shrinkImage, uploadPhoto } from "./photo-tools";
 import { QuickAdd } from "./QuickAdd";
 import { ReminderRow } from "./ReminderRow";
-import { ReminderSheet } from "./ReminderSheet";
+import { GroupSheet, ReminderSheet, sameTime } from "./ReminderSheet";
 import { AddModal, InlineAdd, type AddTarget, type CreateFn } from "./AddModal";
 import { SortableList } from "./Sortable";
 import { toggleCollapsed, usePrefs } from "./prefs";
@@ -112,6 +112,32 @@ export default function App() {
     navigator.serviceWorker?.addEventListener("message", onMsg);
     return () => navigator.serviceWorker?.removeEventListener("message", onMsg);
   }, [refresh]);
+
+  // While the app is open: several reminders due the same minute pop up together.
+  const dueSoon = reminders.some((r) => !r.alarm && !r.completedAt && r.dueAt && Math.abs(+new Date(r.dueAt) - Date.now()) < 3_600_000);
+  useEffect(() => {
+    if (!dueSoon) return;
+    const check = () => {
+      const now = Date.now();
+      const fresh = reminders.filter(
+        (r) => !r.alarm && !r.completedAt && !r.parentId && r.dueAt && +new Date(r.dueAt) <= now && now - +new Date(r.dueAt) < 60_000,
+      );
+      const byMinute = new Map<number, ReminderDTO[]>();
+      for (const r of fresh) {
+        const k = Math.floor(+new Date(r.dueAt!) / 60_000);
+        byMinute.set(k, [...(byMinute.get(k) ?? []), r]);
+      }
+      for (const [k, g] of byMinute) {
+        if (g.length < 2 || alerted.has(`group:${k}`)) continue;
+        setAlerted((a) => new Set(a).add(`group:${k}`));
+        setSheet((s) => s ?? { id: g[0].id });
+        navigator.vibrate?.([300, 150, 300]);
+      }
+    };
+    check();
+    const id = setInterval(check, 10_000);
+    return () => clearInterval(id);
+  }, [dueSoon, reminders, alerted]);
 
   // While the app is open, alert the moment a timer ends (push can lag up to a minute).
   const timing = reminders.some((r) => !r.alarm && r.timerStartedAt && r.dueAt && !r.completedAt && !alerted.has(r.id + r.dueAt));
@@ -890,6 +916,16 @@ export default function App() {
       {sheet && (() => {
         const r = reminders.find((x) => x.id === sheet.id);
         if (!r) return null;
+        const group = r.alarm ? [r] : sameTime(r, reminders.filter((x) => !x.alarm));
+        if (group.length > 1)
+          return (
+            <GroupSheet
+              items={group}
+              onClose={() => setSheet(null)}
+              onDone={(x) => patch(x.id, { completed: true })}
+              onSnooze={(x, at) => patch(x.id, { snoozeUntil: at.toISOString() })}
+            />
+          );
         return (
           <ReminderSheet
             r={r}

@@ -140,6 +140,56 @@ export function AlarmOverlay({
   };
   const snoozes = [5, 10, 30].map((m) => ({ label: `${m} min`, at: addMinutes(new Date(), m) }));
 
+  // Several alarms at once: one list, each with its own Stop and Snooze.
+  if (!early && ringingList.length > 1)
+    return (
+      <div
+        className="fixed inset-0 z-[60] flex flex-col bg-red-600 px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[max(2rem,env(safe-area-inset-top))] text-white"
+        role="alertdialog"
+        aria-modal="true"
+        aria-label={`${ringingList.length} alarms`}
+        onPointerDown={startSound}
+      >
+        <div className="text-center">
+          <div className="animate-bounce text-5xl" aria-hidden>⏰</div>
+          <h2 className="mt-2 text-2xl font-bold">{ringingList.length} alarms</h2>
+          {blocked && (
+            <button onClick={startSound} className="mt-3 rounded-full bg-white/20 px-4 py-2 text-sm font-medium">
+              🔇 Tap to turn on the sound
+            </button>
+          )}
+        </div>
+        <ul className="mx-auto mt-4 w-full max-w-lg flex-1 space-y-2 overflow-y-auto">
+          {ringingList.map((x) => (
+            <li key={x.id} className="rounded-2xl bg-white/15 p-3">
+              <div className="flex items-center gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="text-lg font-bold leading-tight">{x.title}</div>
+                  <div className="text-xs text-white/75">{format(new Date(x.dueAt!), "h:mm a")}</div>
+                </div>
+                <button onClick={() => onStop(x)} className="rounded-xl bg-white px-4 py-2 font-bold text-red-600">Stop</button>
+              </div>
+              <div className="mt-2 grid grid-cols-3 gap-1.5">
+                {snoozes.map((s) => (
+                  <button key={s.label} onClick={() => onSnooze(x, s.at)} className="rounded-lg bg-white/20 py-1.5 text-sm font-semibold active:bg-white/30">
+                    {s.label}
+                  </button>
+                ))}
+              </div>
+            </li>
+          ))}
+        </ul>
+        <div className="mx-auto mt-3 grid w-full max-w-lg grid-cols-2 gap-2">
+          <button onClick={() => ringingList.forEach((x) => onStop(x))} className="rounded-2xl bg-white py-4 text-lg font-bold text-red-600">
+            Stop all
+          </button>
+          <button onClick={() => ringingList.forEach((x) => onSnooze(x, snoozes[1].at))} className="rounded-2xl bg-white/20 py-4 text-lg font-semibold">
+            Snooze all 10 min
+          </button>
+        </div>
+      </div>
+    );
+
   return (
     <div
       className="fixed inset-0 z-[60] flex flex-col items-center justify-between bg-red-600 px-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[max(3rem,env(safe-area-inset-top))] text-white"
