@@ -29,8 +29,8 @@ struct HomeView: View {
                     QuickAddBar()
                     CalendarCard { day in path.append(ListFilter.day(day)) }
                     tiles
-                    categoriesCard(collections: false)
                     categoriesCard(collections: true)
+                    categoriesCard(collections: false)
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 96)
@@ -131,7 +131,7 @@ struct HomeView: View {
 
     // MARK: Categories
 
-    /// Categories, or (below them) Collections. The title folds the block away; the arrow on a
+    /// Collections, or (below them) Categories. The title folds the block away; the arrow on a
     /// category folds its sections. Folding is saved to the account, so the website matches.
     private func categoriesCard(collections: Bool) -> some View {
         let key = collections ? "collections" : "categories"

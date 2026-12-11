@@ -1252,30 +1252,6 @@ function Home({
         ))}
       </div>
       <div className={card}>
-        <div className="mb-1 flex items-center justify-between">
-          <h2 className="text-base font-bold">Categories</h2>
-          <button onClick={onNewCategory} className="rounded-full px-2 py-0.5 text-sm font-semibold text-teal-700 hover:bg-teal-50 dark:text-teal-400 dark:hover:bg-teal-950">+ New</button>
-        </div>
-        {treeOrder(categories.filter((c) => !isCollection((c.parentId ? categories.find((p) => p.id === c.parentId) : c)?.kind ?? "normal"))).map(({ c, depth }, i) => {
-          const ids = new Set([c.id, ...(depth === 0 ? sectionsOf(categories, c.id).map((s) => s.id) : [])]);
-          const n = countFor(ids);
-          return (
-            <button
-              key={c.id}
-              onClick={() => go({ kind: "category", id: c.id })}
-              className={`flex w-full items-center gap-3 rounded-lg px-1 py-2 text-left hover:bg-black/5 dark:hover:bg-white/5 ${
-                depth ? "pl-8 font-bold" : i ? "border-t border-black/10 dark:border-white/10" : ""
-              }`}
-            >
-              <span className="flex w-5 justify-center"><CatIcon c={c} size={depth ? 10 : 16} faded={!!depth} /></span>
-              <span className={`min-w-0 flex-1 truncate ${depth ? "text-sm" : "font-medium"}`}>{c.name}</span>
-              {n > 0 && <span className="text-sm tabular-nums text-neutral-400">{n}</span>}
-            </button>
-          );
-        })}
-        {!categories.length && <p className="py-3 text-sm text-neutral-400">No categories yet.</p>}
-      </div>
-      <div className={card}>
         <h2 className="mb-2 text-base font-bold">Collections</h2>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {categories
@@ -1302,6 +1278,30 @@ function Home({
               );
             })}
         </div>
+      </div>
+      <div className={card}>
+        <div className="mb-1 flex items-center justify-between">
+          <h2 className="text-base font-bold">Categories</h2>
+          <button onClick={onNewCategory} className="rounded-full px-2 py-0.5 text-sm font-semibold text-teal-700 hover:bg-teal-50 dark:text-teal-400 dark:hover:bg-teal-950">+ New</button>
+        </div>
+        {treeOrder(categories.filter((c) => !isCollection((c.parentId ? categories.find((p) => p.id === c.parentId) : c)?.kind ?? "normal"))).map(({ c, depth }, i) => {
+          const ids = new Set([c.id, ...(depth === 0 ? sectionsOf(categories, c.id).map((s) => s.id) : [])]);
+          const n = countFor(ids);
+          return (
+            <button
+              key={c.id}
+              onClick={() => go({ kind: "category", id: c.id })}
+              className={`flex w-full items-center gap-3 rounded-lg px-1 py-2 text-left hover:bg-black/5 dark:hover:bg-white/5 ${
+                depth ? "pl-8 font-bold" : i ? "border-t border-black/10 dark:border-white/10" : ""
+              }`}
+            >
+              <span className="flex w-5 justify-center"><CatIcon c={c} size={depth ? 10 : 16} faded={!!depth} /></span>
+              <span className={`min-w-0 flex-1 truncate ${depth ? "text-sm" : "font-medium"}`}>{c.name}</span>
+              {n > 0 && <span className="text-sm tabular-nums text-neutral-400">{n}</span>}
+            </button>
+          );
+        })}
+        {!categories.length && <p className="py-3 text-sm text-neutral-400">No categories yet.</p>}
       </div>
     </div>
   );
