@@ -20,7 +20,11 @@ struct EditTarget: Identifiable, Hashable { var id: String }
 struct AddTarget: Identifiable, Hashable {
     var categoryId: String?
     var focused = false
-    var id: String { "\(categoryId ?? "inbox")\(focused)" }
+    /// Text already typed (e.g. in a section's add row).
+    var text = ""
+    /// Added from a day's list: the day to use when none is typed.
+    var day: Date?
+    var id: String { "\(categoryId ?? "inbox")\(focused)\(text)\(day?.timeIntervalSince1970 ?? 0)" }
 }
 
 /// How often "Nudge until done" repeats, in minutes (matches the web).
@@ -68,16 +72,20 @@ enum SortOrder: String, CaseIterable, Identifiable {
 struct SortPrefs {
     var order: SortOrder = .due
     var triggeredFirst = true
+    /// Show every category as its own section.
+    var grouped = false
 
-    static func load(_ key: String) -> SortPrefs {
+    static func load(_ key: String, groupedByDefault: Bool = false) -> SortPrefs {
         let d = UserDefaults.standard
         return SortPrefs(order: SortOrder(rawValue: d.string(forKey: "sort.\(key)") ?? "") ?? .due,
-                         triggeredFirst: d.object(forKey: "triggered.\(key)") as? Bool ?? true)
+                         triggeredFirst: d.object(forKey: "triggered.\(key)") as? Bool ?? true,
+                         grouped: d.object(forKey: "grouped.\(key)") as? Bool ?? groupedByDefault)
     }
 
     func save(_ key: String) {
         UserDefaults.standard.set(order.rawValue, forKey: "sort.\(key)")
         UserDefaults.standard.set(triggeredFirst, forKey: "triggered.\(key)")
+        UserDefaults.standard.set(grouped, forKey: "grouped.\(key)")
     }
 
     func apply(_ list: [Reminder], label: (String?) -> String) -> [Reminder] {

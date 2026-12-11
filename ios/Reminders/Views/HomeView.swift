@@ -35,7 +35,9 @@ struct HomeView: View {
             }
             .background(Theme.page.ignoresSafeArea())
             .navigationDestination(for: ListFilter.self) { ReminderListView(filter: $0) }
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .principal) { Wordmark() }
                 ToolbarItem(placement: .topBarTrailing) {
                     NavigationLink { SettingsView() } label: { Image(systemName: "gearshape.fill") }
                 }

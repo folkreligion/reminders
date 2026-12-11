@@ -29,7 +29,23 @@ struct ReminderListView: View {
 
     /// Where new reminders typed on this screen go.
     private var addTarget: AddTarget {
-        AddTarget(categoryId: category?.id, focused: filter == .focus)
+        AddTarget(categoryId: category?.id, focused: filter == .focus, day: filterDay)
+    }
+
+    /// Today's list and a calendar day add to that day when no date is typed.
+    private var filterDay: Date? {
+        switch filter {
+        case .today: return Date()
+        case .day(let d): return d
+        default: return nil
+        }
+    }
+
+    private var groupable: Bool {
+        switch filter {
+        case .category, .completed: return false
+        default: return true
+        }
     }
 
     var body: some View {
@@ -53,11 +69,29 @@ struct ReminderListView: View {
                         .textCase(nil)
                     }
                 }
+            } else if sort.grouped && groupable {
+                // Every category as its own section (Inbox first), each with its own add row.
+                Section {
+                    rows(items.filter { $0.categoryId == nil })
+                    InlineAdd(target: AddTarget(categoryId: nil, focused: filter == .focus, day: filterDay), placeholder: "Add to Inbox")
+                } header: { groupHeader(nil, "Inbox") }
+                ForEach(store.categories.treeOrder(), id: \.category.id) { item in
+                    let c = item.category
+                    let mine = items.filter { $0.categoryId == c.id }
+                    if filter == .all || !mine.isEmpty {
+                        Section {
+                            rows(mine)
+                            InlineAdd(target: AddTarget(categoryId: c.id, focused: filter == .focus, day: filterDay), placeholder: "Add to \(c.name)")
+                        } header: {
+                            groupHeader(c, item.depth == 1 ? "\(store.categories.label(for: c.parentId)) › \(c.name)" : c.name)
+                        }
+                    }
+                }
             } else {
                 Section {
                     if items.isEmpty { empty }
                     rows(items)
-                    if filter != .completed { InlineAdd(target: addTarget, filter: filter) }
+                    if filter != .completed { InlineAdd(target: addTarget) }
                 }
             }
         }
@@ -85,11 +119,20 @@ struct ReminderListView: View {
             }
         }
         .refreshable { await store.load() }
-        .addButton(categoryId: addTarget.categoryId)
+        .addButton(addTarget)
         .sheet(item: $editingCategory) { CategoryEditor(target: $0) }
-        .onAppear { sort = SortPrefs.load(filter.key) }
+        .onAppear { sort = SortPrefs.load(filter.key, groupedByDefault: filter == .all) }
         .onChange(of: sort.order) { _, _ in sort.save(filter.key) }
         .onChange(of: sort.triggeredFirst) { _, _ in sort.save(filter.key) }
+        .onChange(of: sort.grouped) { _, _ in sort.save(filter.key) }
+    }
+
+    private func groupHeader(_ c: Category?, _ name: String) -> some View {
+        HStack(spacing: 6) {
+            CategoryMark(category: c, size: 13)
+            Text(name).font(.system(.subheadline, design: .rounded, weight: .heavy)).foregroundStyle(.primary)
+        }
+        .textCase(nil)
     }
 
     private var empty: some View {
@@ -106,6 +149,9 @@ struct ReminderListView: View {
                 ForEach(SortOrder.allCases) { o in Label(o.label, systemImage: o.icon).tag(o) }
             }
             Toggle(isOn: $sort.triggeredFirst) { Label("Due now at the top", systemImage: "bell.badge") }
+            if groupable {
+                Toggle(isOn: $sort.grouped) { Label("Show all categories", systemImage: "square.grid.2x2") }
+            }
         } label: {
             Image(systemName: "arrow.up.arrow.down.circle")
         }
@@ -170,11 +216,12 @@ struct RowMenu: View {
 }
 
 /// "+ Add a reminder" row at the bottom of a section: type and press return, then keep going.
+/// The slider button opens the full add sheet (date, alarm, place) with what you typed.
 struct InlineAdd: View {
     var target: AddTarget
-    var filter: ListFilter?
     var placeholder = "Add a reminder"
     @Environment(Store.self) private var store
+    @Environment(Router.self) private var router
     @State private var text = ""
     @FocusState private var focused: Bool
 
@@ -183,9 +230,9 @@ struct InlineAdd: View {
         self.placeholder = placeholder
     }
 
-    init(target: AddTarget, filter: ListFilter) {
+    init(target: AddTarget, placeholder: String = "Add a reminder") {
         self.target = target
-        self.filter = filter
+        self.placeholder = placeholder
     }
 
     var body: some View {
@@ -199,18 +246,26 @@ struct InlineAdd: View {
                 .focused($focused)
                 .submitLabel(.next)
                 .onSubmit(add)
+            Button {
+                var t = target
+                t.text = text
+                text = ""
+                router.adding = t
+            } label: {
+                Image(systemName: "slider.horizontal.3").foregroundStyle(Theme.tide)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("More options: date, alarm, place")
         }
     }
 
     private func add() {
-        var t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
         text = ""
         focused = true // stay ready for the next line
-        if filter == .today, !t.lowercased().contains("today") { t += " today" }
-        if case .day(let d)? = filter { t += " " + d.formatted(.dateTime.month(.wide).day().year()) }
         let target = target
-        Task { await store.add(t, categoryId: target.categoryId, focused: target.focused) }
+        Task { await store.add(t, categoryId: target.categoryId, focused: target.focused, day: target.day) }
     }
 }
 

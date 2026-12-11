@@ -93,8 +93,10 @@ final class Store {
 
     /// Adds from typed text; the server reads dates, repeats and #tags.
     @discardableResult
-    func add(_ text: String, categoryId: String?, creator: String? = nil, focused: Bool = false) async -> Reminder? {
+    func add(_ text: String, categoryId: String?, creator: String? = nil, focused: Bool = false, day: Date? = nil) async -> Reminder? {
         var body: [String: Any] = ["text": text]
+        // From a day's list: that day, unless the text names its own date.
+        if let day { body["day"] = DateFormatter.day.string(from: day) }
         body["categoryId"] = categoryId ?? NSNull()
         if let creator, !creator.isEmpty { body["creator"] = creator }
         do {

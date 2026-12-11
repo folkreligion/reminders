@@ -46,7 +46,8 @@ struct LoginView: View {
                     .disabled(busy || email.isEmpty || password.isEmpty)
                 }
             }
-            .navigationTitle("Anchor")
+            .toolbar { ToolbarItem(placement: .principal) { Wordmark(size: 28) } }
+            .navigationBarTitleDisplayMode(.inline)
         }
     }
 

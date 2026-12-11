@@ -88,6 +88,22 @@ struct SettingsView: View {
                 Text("Reminders without a time go off at this time on their day. Early alerts like “1 day before” use it too.")
             }
 
+            Section {
+                if let address = store.me?.inboxEmail {
+                    LabeledContent("Send to") {
+                        Text(address).font(.footnote.monospaced()).textSelection(.enabled)
+                    }
+                    Button("Copy address", systemImage: "doc.on.doc") { UIPasteboard.general.string = address; store.toast = "Copied" }
+                } else {
+                    Text("Not set up yet.").foregroundStyle(.secondary)
+                }
+                Text("Or say “Hey Siri, add to Anchor”.").foregroundStyle(.secondary)
+            } header: {
+                Text("Add by email or text")
+            } footer: {
+                Text("Email this address, with the reminder as the subject, and it lands in your Inbox. Dates and #categories work like typing. Save it as a contact named Anchor to text it quickly.")
+            }
+
             Section("Account") {
                 if let email = store.me?.email { LabeledContent("Signed in as", value: email) }
                 Button("Sign out") { confirmSignOut = true }

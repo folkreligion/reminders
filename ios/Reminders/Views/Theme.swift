@@ -61,11 +61,11 @@ struct CategoryMark: View {
 
 /// The round "+" in the bottom corner of every screen.
 struct AddButton: View {
-    var categoryId: String?
+    var target: AddTarget
     @Environment(Router.self) private var router
     var body: some View {
         Button {
-            router.adding = AddTarget(categoryId: categoryId)
+            router.adding = target
         } label: {
             Image(systemName: "plus")
                 .font(.system(size: 26, weight: .bold))
@@ -81,8 +81,19 @@ struct AddButton: View {
 }
 
 extension View {
-    /// Adds the floating "+" button, filing new reminders into `categoryId`.
-    func addButton(categoryId: String? = nil) -> some View {
-        overlay(alignment: .bottomTrailing) { AddButton(categoryId: categoryId) }
+    /// Adds the floating "+" button; new reminders start out as `target` says (category, day…).
+    func addButton(_ target: AddTarget = AddTarget()) -> some View {
+        overlay(alignment: .bottomTrailing) { AddButton(target: target) }
+    }
+}
+
+/// "anchor." in heavy lower-case type, centered at the top of the home page.
+struct Wordmark: View {
+    var size: CGFloat = 24
+    var body: some View {
+        (Text("anchor").foregroundStyle(.primary) + Text(".").foregroundStyle(Theme.tide))
+            .font(.system(size: size, weight: .black, design: .default))
+            .tracking(-0.8)
+            .accessibilityLabel("Anchor")
     }
 }

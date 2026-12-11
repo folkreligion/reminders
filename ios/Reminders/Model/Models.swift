@@ -101,6 +101,8 @@ struct Me: Codable, Sendable {
     var timezone: String
     var allDayTime: String
     var signupsOpen: Bool?
+    /// Email (or text) reminders to this address; nil until email-in is set up.
+    var inboxEmail: String?
 }
 
 extension Array where Element == Category {
