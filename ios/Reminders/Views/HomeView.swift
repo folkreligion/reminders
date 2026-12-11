@@ -26,9 +26,11 @@ struct HomeView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     header
+                    QuickAddBar()
                     CalendarCard { day in path.append(ListFilter.day(day)) }
                     tiles
-                    categoriesCard
+                    categoriesCard(collections: false)
+                    categoriesCard(collections: true)
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 96)
@@ -121,28 +123,82 @@ struct HomeView: View {
 
     // MARK: Categories
 
-    private var categoriesCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
+    /// Categories, or (below them) Collections. The title folds the block away; the arrow on a
+    /// category folds its sections. Folding is saved to the account, so the website matches.
+    private func categoriesCard(collections: Bool) -> some View {
+        let key = collections ? "collections" : "categories"
+        let folded = store.isFolded(key)
+        return VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Categories").font(.system(.headline, design: .rounded))
-                Spacer()
                 Button {
-                    editingCategory = CategoryEditTarget(categoryId: nil, parentId: nil)
-                } label: { Label("New", systemImage: "plus.circle.fill").font(.subheadline.weight(.semibold)) }
-            }
-            VStack(spacing: 0) {
-                let top = store.categories.treeOrder().filter { $0.depth == 0 }.map(\.category)
-                ForEach(Array(top.enumerated()), id: \.element.id) { i, c in
-                    if i > 0 { Divider().overlay(Theme.line) }
-                    categoryRow(c, depth: 0)
-                    ForEach(store.categories.sections(of: c.id)) { s in categoryRow(s, depth: 1) }
+                    withAnimation { store.toggleFolded(key) }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.bold))
+                            .rotationEffect(.degrees(folded ? 0 : 90))
+                        Text(collections ? "Collections" : "Categories").font(.system(.headline, design: .rounded))
+                    }
+                    .foregroundStyle(.primary)
                 }
-                if top.isEmpty {
-                    Text("No categories yet. Tap New to make one, like Work or House.")
-                        .font(.footnote).foregroundStyle(.secondary).padding(.vertical, 8)
+                .buttonStyle(.plain)
+                Spacer()
+                if !collections {
+                    NavigationLink { CategoryOrderView() } label: {
+                        Image(systemName: "arrow.up.arrow.down").font(.subheadline.weight(.semibold))
+                    }
+                    .accessibilityLabel("Reorder categories")
+                    Button {
+                        editingCategory = CategoryEditTarget(categoryId: nil, parentId: nil)
+                    } label: { Label("New", systemImage: "plus.circle.fill").font(.subheadline.weight(.semibold)) }
                 }
             }
-            .card(padding: 6)
+            if !folded {
+                let top = store.categories.treeOrder(collections: collections).filter { $0.depth == 0 }.map(\.category)
+                if collections {
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                        ForEach(top) { c in collectionTile(c) }
+                    }
+                } else {
+                    VStack(spacing: 0) {
+                        ForEach(Array(top.enumerated()), id: \.element.id) { i, c in
+                            if i > 0 { Divider().overlay(Theme.line) }
+                            categoryRow(c, depth: 0)
+                            if !store.isFolded(c.id) {
+                                ForEach(store.categories.sections(of: c.id)) { s in categoryRow(s, depth: 1) }
+                            }
+                        }
+                        if top.isEmpty {
+                            Text("No categories yet. Tap New to make one, like Work or House.")
+                                .font(.footnote).foregroundStyle(.secondary).padding(.vertical, 8)
+                        }
+                    }
+                    .card(padding: 6)
+                }
+            }
+        }
+    }
+
+    private func collectionTile(_ c: Category) -> some View {
+        let n = store.items(.category(c.id)).count
+        return NavigationLink(value: ListFilter.category(c.id)) {
+            HStack(spacing: 10) {
+                CategoryMark(category: c, size: 18)
+                    .frame(width: 34, height: 34)
+                    .background(Theme.card, in: Circle())
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(c.name).font(.system(.subheadline, design: .rounded, weight: .bold)).foregroundStyle(.primary).lineLimit(1)
+                    Text("\(n) item\(n == 1 ? "" : "s")").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(10)
+            .background(Color(hex: c.color).opacity(0.14), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button("Edit", systemImage: "pencil") { editingCategory = CategoryEditTarget(categoryId: c.id, parentId: nil) }
+            Button("Add section", systemImage: "plus") { editingCategory = CategoryEditTarget(categoryId: nil, parentId: c.id) }
         }
     }
 
@@ -156,7 +212,20 @@ struct HomeView: View {
                     .foregroundStyle(.primary)
                 Spacer()
                 if n > 0 { Text("\(n)").foregroundStyle(.secondary).font(.subheadline) }
-                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                if depth == 0 && !store.categories.sections(of: c.id).isEmpty {
+                    Button {
+                        withAnimation { store.toggleFolded(c.id) }
+                    } label: {
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.bold))
+                            .rotationEffect(.degrees(store.isFolded(c.id) ? 0 : 90))
+                            .frame(width: 28, height: 28)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel(store.isFolded(c.id) ? "Show sections" : "Hide sections")
+                } else {
+                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                }
             }
             .padding(.vertical, depth == 0 ? 11 : 8)
             .padding(.leading, depth == 0 ? 8 : 34)
@@ -177,7 +246,8 @@ extension Store {
     func items(_ f: ListFilter) -> [Reminder] {
         let cal = Calendar.current
         let endOfToday = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: Date()))!
-        let open = reminders.filter { !$0.isDone }
+        // Steps (subtasks) show inside their reminder, not in lists.
+        let open = reminders.filter { !$0.isDone && $0.parentId == nil }
         switch f {
         case .today: return open.filter { ($0.dueAt ?? .distantFuture) < endOfToday }
         case .upcoming: return open.filter { ($0.dueAt ?? .distantPast) >= endOfToday }
@@ -187,7 +257,7 @@ extension Store {
         case .alarms: return open.filter(\.alarm)
         case .places: return open.filter { $0.place != nil }
         case .completed:
-            return reminders.filter(\.isDone).sorted { ($0.completedAt ?? .distantPast) > ($1.completedAt ?? .distantPast) }
+            return reminders.filter { $0.isDone && $0.parentId == nil }.sorted { ($0.completedAt ?? .distantPast) > ($1.completedAt ?? .distantPast) }
         case .day(let d): return open.filter { $0.dueAt.map { cal.isDate($0, inSameDayAs: d) } ?? false }
         case .category(let id):
             let ids = Set([id] + categories.sections(of: id).map(\.id))

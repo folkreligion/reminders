@@ -45,13 +45,34 @@ struct AddSheet: View {
                     Toggle(isOn: Binding(get: { hasDate }, set: { hasDate = $0; dateTouched = true })) {
                         Label("Date", systemImage: "calendar")
                     }
+                    if !hasDate {
+                        TimeChips(day: nil) { d in
+                            due = d
+                            hasDate = true
+                            allDay = false
+                            dateTouched = true
+                        }
+                    }
                     if hasDate {
                         Toggle(isOn: Binding(get: { allDay }, set: { allDay = $0; dateTouched = true })) {
                             Label("All day", systemImage: "sun.max")
                         }
-                        DatePicker(allDay ? "Day" : "Date & time",
-                                   selection: Binding(get: { due }, set: { due = $0; dateTouched = true }),
-                                   displayedComponents: allDay ? [.date] : [.date, .hourAndMinute])
+                        DatePicker("Day",
+                                   selection: Binding(get: { due }, set: { due = keepTime(of: due, on: $0); dateTouched = true }),
+                                   displayedComponents: [.date])
+                        if !allDay {
+                            // Scroll the wheel, or tap a quick time.
+                            DatePicker("Time", selection: Binding(get: { due }, set: { due = $0; dateTouched = true }),
+                                       displayedComponents: [.hourAndMinute])
+                                .datePickerStyle(.wheel)
+                                .frame(maxHeight: 130)
+                                .clipped()
+                        }
+                        TimeChips(day: due) { d in
+                            due = d
+                            allDay = false
+                            dateTouched = true
+                        }
                         if allDay {
                             Text("Goes off at \(Alerts.clockLabel(allDayTime)).").font(.footnote).foregroundStyle(.secondary)
                         }
@@ -74,15 +95,7 @@ struct AddSheet: View {
                 PlaceSection(place: $place)
 
                 Section("Put it in") {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            chip(nil, "Inbox")
-                            ForEach(store.categories.treeOrder(), id: \.category.id) { item in
-                                chip(item.category, item.depth == 1 ? "› \(item.category.name)" : item.category.name)
-                            }
-                        }
-                        .padding(.vertical, 2)
-                    }
+                    TwoLevelChips(categoryId: $categoryId)
                     Toggle(isOn: $focusTask) { Label("Focus task", systemImage: "scope") }.tint(Theme.coral)
                 }
             }
@@ -99,6 +112,9 @@ struct AddSheet: View {
                 }
             }
             .onAppear {
+                // "Nudge new reminders automatically" (Settings) starts it on; you can still switch it off.
+                nudgeMinutes = store.prefs.nudgeMinutes ?? 60
+                nudge = store.prefs.autoNudge ?? false
                 categoryId = target.categoryId
                 focusTask = target.focused
                 text = target.text
@@ -114,18 +130,10 @@ struct AddSheet: View {
         .presentationDetents([.large])
     }
 
-    private func chip(_ c: Category?, _ label: String) -> some View {
-        let selected = categoryId == c?.id
-        return Button { categoryId = c?.id } label: {
-            HStack(spacing: 4) {
-                CategoryMark(category: c, size: 12)
-                Text(label).font(.subheadline.weight(selected ? .bold : .regular))
-            }
-            .padding(.horizontal, 10).padding(.vertical, 7)
-            .background(selected ? Theme.tide.opacity(0.18) : Theme.card, in: Capsule())
-            .overlay(Capsule().strokeBorder(selected ? Theme.tide : Theme.line))
-        }
-        .buttonStyle(.plain)
+    /// `day` with the time of day from `time`.
+    private func keepTime(of time: Date, on day: Date) -> Date {
+        let c = Calendar.current.dateComponents([.hour, .minute], from: time)
+        return Calendar.current.date(bySettingHour: c.hour ?? 9, minute: c.minute ?? 0, second: 0, of: day) ?? day
     }
 
     /// Fills the date in from what's typed ("friday 3pm"), unless you've set it yourself.
@@ -155,7 +163,8 @@ struct AddSheet: View {
             f["allDay"] = hasDate && allDay
         }
         if alarm { f["alarm"] = true }
-        if nudge { f["nag"] = true; f["nagMinutes"] = nudgeMinutes }
+        if nudge && hasDate { f["nag"] = true; f["nagMinutes"] = nudgeMinutes }
+        else if !nudge && r.nag { f["nag"] = false }
         if let place { f["place"] = place.json }
         if !f.isEmpty { await store.update(r.id, f) }
         dismiss()

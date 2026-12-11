@@ -69,12 +69,10 @@ struct CategoryEditor: View {
                 if parent == nil && existing?.parentId == nil {
                     Section {
                         Picker("Type", selection: $kind) {
-                            Text("Reminders").tag("normal")
-                            Text("List (dates hidden)").tag("list")
-                            Text("Kitchen (expiry dates)").tag("kitchen")
+                            ForEach(Category.kindLabels, id: \.0) { Text($0.1).tag($0.0) }
                         }
                     } footer: {
-                        Text("Lists suit books and movies. Kitchen tracks food by expiration date.")
+                        Text("Lists suit books and movies. Leftovers tracks food by expiration date. Collections (long-term, daily, media, places, recipes, groceries) get their own block on Home.")
                     }
                 }
                 if existing != nil {

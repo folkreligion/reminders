@@ -55,6 +55,8 @@ struct ReminderEditor: View {
                     .lineLimit(3...10)
             }
 
+            StepsSection(parent: r.wrappedValue)
+
             Section("When") {
                 Toggle("Date", isOn: Binding(
                     get: { r.wrappedValue.dueAt != nil },
@@ -77,6 +79,10 @@ struct ReminderEditor: View {
                         get: { r.wrappedValue.dueAt ?? Date() },
                         set: { r.wrappedValue.dueAt = r.wrappedValue.allDay ? atAllDayTime($0) : $0 }
                     ), displayedComponents: r.wrappedValue.allDay ? [.date] : [.date, .hourAndMinute])
+                    TimeChips(day: r.wrappedValue.dueAt) { d in
+                        r.wrappedValue.allDay = false
+                        r.wrappedValue.dueAt = d
+                    }
                     if r.wrappedValue.allDay {
                         Text("Goes off at \(Alerts.clockLabel(allDayTime)). Change this in Settings.")
                             .font(.footnote).foregroundStyle(.secondary)
@@ -208,5 +214,36 @@ struct ReminderEditor: View {
         original = d
         guard !f.isEmpty else { return }
         Task { await store.update(id, f) }
+    }
+}
+
+/// Steps (subtasks): a checklist inside the reminder. Saved as you go.
+struct StepsSection: View {
+    let parent: Reminder
+    @Environment(Store.self) private var store
+    @State private var text = ""
+
+    var body: some View {
+        Section("Steps") {
+            ForEach(store.steps(of: parent.id)) { s in
+                HStack {
+                    Button { Task { await store.complete(s, !s.isDone) } } label: { CheckBox(done: s.isDone, tint: Theme.tide) }
+                        .buttonStyle(.plain)
+                    Text(s.title).strikethrough(s.isDone).foregroundStyle(s.isDone ? .secondary : .primary)
+                }
+                .swipeActions { Button("Delete", role: .destructive) { Task { await store.delete(s) } } }
+            }
+            HStack {
+                Image(systemName: "plus").foregroundStyle(Theme.tide)
+                TextField("Add a step", text: $text)
+                    .submitLabel(.next)
+                    .onSubmit {
+                        let t = text.trimmingCharacters(in: .whitespaces)
+                        text = ""
+                        guard !t.isEmpty else { return }
+                        Task { await store.add(t, categoryId: parent.categoryId, parentId: parent.id) }
+                    }
+            }
+        }
     }
 }

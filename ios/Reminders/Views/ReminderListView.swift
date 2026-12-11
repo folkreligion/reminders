@@ -6,6 +6,9 @@ struct ReminderListView: View {
     @Environment(Router.self) private var router
     @State private var sort = SortPrefs()
     @State private var editingCategory: CategoryEditTarget?
+    /// Tabs layout: which section is showing ("all", the category itself, or a section id).
+    @State private var tab = "all"
+    @State private var editMode: EditMode = .inactive
 
     private var category: Category? {
         if case .category(let id) = filter { return store.categories.first { $0.id == id } }
@@ -52,6 +55,34 @@ struct ReminderListView: View {
         let items = filter == .completed ? store.items(filter) : sort.apply(store.items(filter)) { store.categories.label(for: $0) }
         List {
             if let category {
+                Section {
+                    QuickAddBar(familyOf: category.parentId ?? category.id, defaultCategory: category.id)
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                }
+            }
+            if let category, category.subLayout == "row", !store.categories.sections(of: category.id).isEmpty {
+                let sections = store.categories.sections(of: category.id)
+                let ids = Set([category.id] + sections.map(\.id))
+                Section {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            tabChip("all", "All", items.filter { $0.categoryId.map(ids.contains) ?? false }.count)
+                            tabChip(category.id, "General", items.filter { $0.categoryId == category.id }.count)
+                            ForEach(sections) { s in tabChip(s.id, s.name, items.filter { $0.categoryId == s.id }.count) }
+                        }
+                    }
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+                }
+                Section {
+                    let shown = tab == "all" ? items : items.filter { $0.categoryId == tab }
+                    if shown.isEmpty { empty }
+                    rows(shown)
+                    InlineAdd(categoryId: tab == "all" ? category.id : tab,
+                              placeholder: "Add to \(store.categories.first { $0.id == (tab == "all" ? category.id : tab) }?.name ?? category.name)")
+                }
+            } else if let category {
                 let sections = store.categories.sections(of: category.id)
                 Section {
                     rows(items.filter { $0.categoryId == category.id })
@@ -99,7 +130,15 @@ struct ReminderListView: View {
         .scrollContentBackground(.hidden)
         .background(Theme.page.ignoresSafeArea())
         .navigationTitle(title)
+        .environment(\.editMode, $editMode)
         .toolbar {
+            if sort.order == .manual && filter != .completed {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(editMode.isEditing ? "Done" : "Arrange") {
+                        withAnimation { editMode = editMode.isEditing ? .inactive : .active }
+                    }
+                }
+            }
             if filter != .completed {
                 ToolbarItem(placement: .topBarTrailing) { sortMenu }
             }
@@ -113,6 +152,15 @@ struct ReminderListView: View {
                             Button("Add section", systemImage: "plus") {
                                 editingCategory = CategoryEditTarget(categoryId: nil, parentId: category.id)
                             }
+                            if !store.categories.sections(of: category.id).isEmpty {
+                                Picker("Show sections", selection: Binding(
+                                    get: { category.subLayout ?? "list" },
+                                    set: { v in Task { await store.updateCategory(category.id, ["subLayout": v]) } }
+                                )) {
+                                    Label("Stacked", systemImage: "list.bullet").tag("list")
+                                    Label("As tabs", systemImage: "rectangle.split.3x1").tag("row")
+                                }
+                            }
                         }
                     } label: { Image(systemName: "ellipsis.circle") }
                 }
@@ -125,6 +173,20 @@ struct ReminderListView: View {
         .onChange(of: sort.order) { _, _ in sort.save(filter.key) }
         .onChange(of: sort.triggeredFirst) { _, _ in sort.save(filter.key) }
         .onChange(of: sort.grouped) { _, _ in sort.save(filter.key) }
+    }
+
+    private func tabChip(_ id: String, _ name: String, _ n: Int) -> some View {
+        Button { tab = id } label: {
+            HStack(spacing: 4) {
+                Text(name).bold()
+                Text("\(n)").foregroundStyle(tab == id ? .white.opacity(0.8) : .secondary)
+            }
+            .font(.subheadline)
+            .padding(.horizontal, 12).padding(.vertical, 7)
+            .foregroundStyle(tab == id ? .white : .primary)
+            .background(tab == id ? Theme.tide : Theme.card, in: Capsule())
+        }
+        .buttonStyle(.plain)
     }
 
     private func groupHeader(_ c: Category?, _ name: String) -> some View {
@@ -182,6 +244,11 @@ struct ReminderListView: View {
                 }
                 .contextMenu { RowMenu(r: r) }
         }
+        .onMove(perform: sort.order == .manual ? { from, to in
+            var ids = list.map(\.id)
+            ids.move(fromOffsets: from, toOffset: to)
+            Task { await store.reorder("reminders", ids: ids) }
+        } : nil)
     }
 }
 
@@ -293,6 +360,12 @@ struct ReminderRow: View {
                         .foregroundStyle(r.isDone ? .secondary : .primary)
                 }
                 meta
+                let steps = store.steps(of: r.id)
+                if !steps.isEmpty {
+                    Label("\(steps.filter(\.isDone).count)/\(steps.count) steps", systemImage: "checklist")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Theme.tide)
+                }
             }
             Spacer(minLength: 0)
             if hot {

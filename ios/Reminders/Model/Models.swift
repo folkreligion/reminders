@@ -58,6 +58,12 @@ struct Reminder: Codable, Identifiable, Hashable, Sendable {
     var place: Place?
     /// Starred as a focus task.
     var focused: Bool = false
+    /// Hand-arranged order within its list ("My order").
+    var position: Double = 0
+    /// Set for a step (subtask): the reminder it belongs to.
+    var parentId: String?
+    /// A web page for it (a place's site, a product, an article).
+    var url: String?
     var createdAt: Date
 
     var isDone: Bool { completedAt != nil }
@@ -94,6 +100,27 @@ struct Category: Codable, Identifiable, Hashable, Sendable {
     var parentId: String?
     /// One-color symbol name (see Icons), or nil for a dot.
     var icon: String?
+    /// Sections shown stacked ("list") or as tabs ("row").
+    var subLayout: String?
+
+    /// Long-term, Daily, Media, Places to Go, Recipes, Groceries and Leftovers get their own block on Home.
+    var isCollection: Bool { Category.collectionKinds.contains(kind) }
+    static let collectionKinds = ["longterm", "daily", "media", "places", "recipes", "groceries", "kitchen"]
+    static let kindLabels: [(String, String)] = [
+        ("normal", "Reminders"), ("list", "List (dates hidden)"), ("kitchen", "Leftovers / kitchen"),
+        ("longterm", "Long-term"), ("daily", "Daily"), ("media", "Media & screenshots"),
+        ("places", "Places to go"), ("recipes", "Recipes"), ("groceries", "Groceries"),
+    ]
+}
+
+/// Settings kept on the account, shared with the website and other devices.
+struct Prefs: Codable, Sendable, Equatable {
+    /// Folded groups on Home: "categories", "collections", or a category id (its sections).
+    var collapsed: [String]?
+    var autoNudge: Bool?
+    var nudgeMinutes: Int?
+    var alarmSound: String?
+    var leftoverDays: Int?
 }
 
 struct Me: Codable, Sendable {
@@ -103,10 +130,19 @@ struct Me: Codable, Sendable {
     var signupsOpen: Bool?
     /// Email (or text) reminders to this address; nil until email-in is set up.
     var inboxEmail: String?
+    var prefs: Prefs?
 }
 
 extension Array where Element == Category {
     /// Top-level categories in order, each followed by its sections.
+    /// Top-level categories (not collections), or collections, each with sections.
+    func treeOrder(collections: Bool) -> [(category: Category, depth: Int)] {
+        treeOrder().filter { item in
+            let top = item.depth == 0 ? item.category : first { $0.id == item.category.parentId }
+            return (top?.isCollection ?? false) == collections
+        }
+    }
+
     func treeOrder() -> [(category: Category, depth: Int)] {
         let ids = Set(map(\.id))
         let top = filter { $0.parentId == nil || !ids.contains($0.parentId!) }.sorted { $0.position < $1.position }

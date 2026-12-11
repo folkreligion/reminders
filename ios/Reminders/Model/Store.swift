@@ -93,8 +93,9 @@ final class Store {
 
     /// Adds from typed text; the server reads dates, repeats and #tags.
     @discardableResult
-    func add(_ text: String, categoryId: String?, creator: String? = nil, focused: Bool = false, day: Date? = nil) async -> Reminder? {
+    func add(_ text: String, categoryId: String?, creator: String? = nil, focused: Bool = false, day: Date? = nil, parentId: String? = nil) async -> Reminder? {
         var body: [String: Any] = ["text": text]
+        if let parentId { body["parentId"] = parentId }
         // From a day's list: that day, unless the text names its own date.
         if let day { body["day"] = DateFormatter.day.string(from: day) }
         body["categoryId"] = categoryId ?? NSNull()
@@ -106,7 +107,7 @@ final class Store {
                 _ = try? await API.send("/api/reminders/\(r.id)", method: "PATCH", body: ["focused": true])
             }
             reminders.append(r)
-            if r.categoryId != categoryId { toast = "Added to \(categories.label(for: r.categoryId))" }
+            if r.categoryId != categoryId && parentId == nil { toast = "Added to \(categories.label(for: r.categoryId))" }
             reschedule()
             return r
         } catch {
@@ -143,6 +144,39 @@ final class Store {
             try await API.send("/api/reminders/\(r.id)", method: "DELETE")
         } catch { show(error) }
         reschedule()
+    }
+
+    /// Steps (subtasks) of a reminder, oldest first.
+    func steps(of id: String) -> [Reminder] {
+        reminders.filter { $0.parentId == id }.sorted { $0.createdAt < $1.createdAt }
+    }
+
+    /// Saves a hand-arranged order ("reminders" or "categories").
+    func reorder(_ kind: String, ids: [String]) async {
+        for (i, id) in ids.enumerated() {
+            if kind == "reminders", let j = reminders.firstIndex(where: { $0.id == id }) { reminders[j].position = Double(i) }
+            if kind == "categories", let j = categories.firstIndex(where: { $0.id == id }) { categories[j].position = i }
+        }
+        do { try await API.send("/api/reorder", method: "POST", body: ["kind": kind, "ids": ids]) } catch { show(error) }
+    }
+
+    var prefs: Prefs { me?.prefs ?? Prefs() }
+
+    /// Changes account settings (shared with the website). Only the given keys change.
+    func savePrefs(_ patch: [String: Any], apply: (inout Prefs) -> Void) async {
+        var p = prefs
+        apply(&p)
+        me?.prefs = p
+        do { try await API.send("/api/me", method: "PATCH", body: ["prefs": patch]) } catch { show(error) }
+    }
+
+    func isFolded(_ key: String) -> Bool { prefs.collapsed?.contains(key) ?? false }
+
+    func toggleFolded(_ key: String) {
+        var set = Set(prefs.collapsed ?? [])
+        if set.contains(key) { set.remove(key) } else { set.insert(key) }
+        let list = Array(set)
+        Task { await savePrefs(["collapsed": list]) { $0.collapsed = list } }
     }
 
     @discardableResult

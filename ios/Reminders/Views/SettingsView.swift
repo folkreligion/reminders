@@ -76,6 +76,23 @@ struct SettingsView: View {
             }
 
             Section {
+                Toggle("Nudge new reminders", isOn: Binding(
+                    get: { store.prefs.autoNudge ?? false },
+                    set: { v in Task { await store.savePrefs(["autoNudge": v]) { $0.autoNudge = v } } }
+                ))
+                Picker("Nudge every", selection: Binding(
+                    get: { store.prefs.nudgeMinutes ?? 60 },
+                    set: { v in Task { await store.savePrefs(["nudgeMinutes": v]) { $0.nudgeMinutes = v } } }
+                )) {
+                    ForEach(Nudge.choices, id: \.self) { Text(Nudge.label($0)).tag($0) }
+                }
+            } header: {
+                Text("Nudges")
+            } footer: {
+                Text("When on, anything with a time keeps reminding you until you check it off. You can still turn it off per reminder. Shared with the website.")
+            }
+
+            Section {
                 DatePicker("Remind me at", selection: $allDay, displayedComponents: .hourAndMinute)
                     .onChange(of: allDay) { _, d in
                         let c = Calendar.current.dateComponents([.hour, .minute], from: d)

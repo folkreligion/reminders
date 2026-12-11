@@ -27,6 +27,26 @@ struct AddTarget: Identifiable, Hashable {
     var id: String { "\(categoryId ?? "inbox")\(focused)\(text)\(day?.timeIntervalSince1970 ?? 0)" }
 }
 
+/// Quick time picks when adding or editing (hour nil = an hour from now).
+enum TimePicks {
+    static let all: [(label: String, hour: Int?, minute: Int)] = [
+        ("In 1 hr", nil, 0), ("9 AM", 9, 0), ("Noon", 12, 0), ("3 PM", 15, 0),
+        ("6 PM", 18, 0), ("9 PM", 21, 0), ("Midnight", 0, 0),
+    ]
+
+    /// That time on `day`, or the next time it comes around when no day is set.
+    static func date(hour: Int?, minute: Int, on day: Date?) -> Date {
+        let now = Date()
+        guard let hour else { return now.addingTimeInterval(3600) }
+        let cal = Calendar.current
+        let base = day ?? now
+        var d = cal.date(bySettingHour: hour, minute: minute, second: 0, of: base) ?? base
+        if day == nil && d <= now { d = cal.date(byAdding: .day, value: 1, to: d) ?? d }
+        if day != nil && hour == 0 { d = cal.date(byAdding: .day, value: 1, to: d) ?? d } // midnight ends the day
+        return d
+    }
+}
+
 /// How often "Nudge until done" repeats, in minutes (matches the web).
 enum Nudge {
     static let choices = [15, 30, 60, 120, 180, 240, 360, 480, 720, 1440]
@@ -47,10 +67,11 @@ enum Nudge {
 
 /// How a list is ordered. Remembered per screen.
 enum SortOrder: String, CaseIterable, Identifiable {
-    case due, newest, oldest, title, category
+    case manual, due, newest, oldest, title, category
     var id: String { rawValue }
     var label: String {
         switch self {
+        case .manual: return "My order (drag)"
         case .due: return "Due date"
         case .newest: return "Newest added"
         case .oldest: return "Oldest added"
@@ -60,6 +81,7 @@ enum SortOrder: String, CaseIterable, Identifiable {
     }
     var icon: String {
         switch self {
+        case .manual: return "hand.draw"
         case .due: return "calendar"
         case .newest: return "arrow.down"
         case .oldest: return "arrow.up"
@@ -91,6 +113,7 @@ struct SortPrefs {
     func apply(_ list: [Reminder], label: (String?) -> String) -> [Reminder] {
         let sorted: [Reminder]
         switch order {
+        case .manual: return list.sorted { $0.position == $1.position ? $0.createdAt < $1.createdAt : $0.position < $1.position }
         case .due: sorted = list.sorted(by: Reminder.order)
         case .newest: sorted = list.sorted { $0.createdAt > $1.createdAt }
         case .oldest: sorted = list.sorted { $0.createdAt < $1.createdAt }
@@ -141,7 +164,7 @@ enum MediaKind: String {
     case book, movie, show
 
     init?(_ c: Category?) {
-        guard let c, c.kind == "list" else { return nil }
+        guard let c, c.kind == "list" || c.kind == "media" else { return nil }
         let n = c.name.lowercased()
         func has(_ words: [String]) -> Bool {
             words.contains { w in n.range(of: "\\b\(w)\\b", options: .regularExpression) != nil }
