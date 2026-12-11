@@ -203,7 +203,14 @@ export async function createFromText(
   else if (opts.categoryId) category = await assertCategory(user.id, opts.categoryId);
   const categoryId = category?.id ?? null;
   // Kitchen: the date is when it expires; you're reminded a bit before.
-  const kitchen = category?.kind === "kitchen" ? kitchenDetails(text, parsed, { timezone: user.timezone }) : null;
+  const kitchen =
+    category?.kind === "kitchen"
+      ? kitchenDetails(text, parsed, {
+          timezone: user.timezone,
+          leftoverDays: user.prefs?.leftoverDays,
+          leftovers: /leftover/i.test(category.name),
+        })
+      : null;
   let title = ((kitchen && ownTitle ? kitchen.title : ownTitle) || opts.title?.trim() || parsed.title).slice(0, 500);
   let notes = opts.notes ?? "";
   // Books, movies, TV: "The Strangers by Naomi Alderman", or the author typed

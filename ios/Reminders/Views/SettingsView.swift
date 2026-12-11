@@ -93,6 +93,19 @@ struct SettingsView: View {
             }
 
             Section {
+                Picker("Remind me after", selection: Binding(
+                    get: { store.prefs.leftoverDays ?? 4 },
+                    set: { v in Task { await store.savePrefs(["leftoverDays": v]) { $0.leftoverDays = v } } }
+                )) {
+                    ForEach([1, 2, 3, 4, 5, 6, 7, 10, 14], id: \.self) { Text($0 == 1 ? "1 day" : "\($0) days").tag($0) }
+                }
+            } header: {
+                Text("Leftovers")
+            } footer: {
+                Text("Anything added to Leftovers gets a reminder this many days later. Change it per item in its details.")
+            }
+
+            Section {
                 DatePicker("Remind me at", selection: $allDay, displayedComponents: .hourAndMinute)
                     .onChange(of: allDay) { _, d in
                         let c = Calendar.current.dateComponents([.hour, .minute], from: d)

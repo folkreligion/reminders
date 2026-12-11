@@ -31,10 +31,15 @@ test("title cleanup", () => {
   assert.equal(cleanKitchenTitle("soup in the freezer"), "Soup");
 });
 
-test("reminder: 9 AM the day before (fridge), a week before (pantry), never in the past", () => {
-  assert.equal(kitchenReminderAt("2026-12-06", "fridge", tz, now)?.toISOString(), "2026-12-05T15:00:00.000Z");
+test("leftovers: your own number of days, and everything in a Leftovers list counts", () => {
+  const t = "chili";
+  const opts = { timezone: tz, now, leftoverDays: 3, leftovers: true };
+  assert.equal(kitchenDetails(t, parseReminder(t, { timezone: tz, now }), opts).expiresOn, "2026-12-05");
+});
+
+test("reminder: 9 AM the day it expires (fridge), a week before (pantry), never in the past", () => {
+  assert.equal(kitchenReminderAt("2026-12-06", "fridge", tz, now)?.toISOString(), "2026-12-06T15:00:00.000Z");
   assert.equal(kitchenReminderAt("2027-03-03", "pantry", tz, now)?.toISOString(), "2027-02-24T15:00:00.000Z");
-  // expires tomorrow, it's past 9 AM today → tomorrow 9 AM? no: the day before is today (past), so the morning it expires
   assert.equal(kitchenReminderAt("2026-12-03", "fridge", tz, now)?.toISOString(), "2026-12-03T15:00:00.000Z");
   assert.equal(kitchenReminderAt("2026-12-01", "fridge", tz, now), null);
   assert.equal(kitchenReminderAt(null, "fridge", tz, now), null);

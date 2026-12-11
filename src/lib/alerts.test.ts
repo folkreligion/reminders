@@ -69,5 +69,5 @@ test("all-day time: parsed dates and kitchen reminders use it", async () => {
   assert.equal(`${d.getDay()} ${d.getHours()}:${d.getMinutes()}`, "5 7:30");
   assert.equal(r.allDay, true);
   const k = new TZDate(kitchenReminderAt("2026-12-10", "fridge", tz, now, "18:00")!.getTime(), tz);
-  assert.equal(`${k.getDate()} ${k.getHours()}`, "9 18");
+  assert.equal(`${k.getDate()} ${k.getHours()}`, "10 18");
 });

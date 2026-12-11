@@ -12,6 +12,7 @@ import { CalendarView } from "./CalendarView";
 import { dayLabel, endOfToday } from "./format";
 import { CalendarIcon, GearIcon, InboxIcon, LogIcon, MenuIcon, PlusIcon, StarIcon, UpcomingIcon } from "./Icons";
 import { STORAGE_ICON, STORAGE_LABEL, STORAGES } from "@/lib/kitchen";
+import { aisleOf, AISLES } from "@/lib/aisles";
 import { catLabel, sectionsOf, treeOrder } from "@/lib/category-tree";
 import { todayLocal } from "./Kitchen";
 import { readText, recentMatches, shrinkImage, uploadPhoto } from "./photo-tools";
@@ -362,7 +363,7 @@ export default function App() {
       ? new Date(r.dueAt) < startOfDay(new Date()) || (!r.allDay && new Date(r.dueAt) < new Date())
       : !!r.expiresOn && r.expiresOn < todayStr;
   const inbox = open.filter((r) => !r.categoryId);
-  // Kitchen items' reminder dates are just "a day before it expires": keep them
+  // Kitchen items' reminder dates just follow when they expire: keep them
   // out of Upcoming and the calendar (they still show in Today when due).
   const isKitchen = (r: ReminderDTO) => !!r.categoryId && catById.get(r.categoryId)?.kind === "kitchen";
   // Daily items repeat every day, so they'd dot every day of the calendar; they show in Today instead.
@@ -620,6 +621,11 @@ export default function App() {
         <>
           <KitchenView row={rowProps} items={open.filter((r) => r.categoryId && familyIds.has(r.categoryId))} />
           {inline(fabTarget, "Add food, e.g. “milk exp 12/20”")}
+        </>
+      ) : currentCategory?.kind === "groceries" ? (
+        <>
+          {inline(fabTarget, "Add an item, e.g. “2 lbs chicken breast”")}
+          <GroceriesView row={rowProps} items={open.filter((r) => r.categoryId && familyIds.has(r.categoryId))} />
         </>
       ) : currentCategory && sections.length && currentCategory.subLayout === "row" ? (
         <>
@@ -979,6 +985,31 @@ function AddSection({ parent, onAdd }: { parent: CategoryDTO; onAdd: (parent: Ca
       />
       <button className="rounded-lg bg-teal-600 px-3 py-1.5 text-sm font-medium text-white">Add</button>
     </form>
+  );
+}
+
+/** Groceries: sorted into store aisles, in the order you'd walk them. */
+function GroceriesView({ items, row }: { items: ReminderDTO[]; row: (r: ReminderDTO, showCategory: boolean) => RowProps }) {
+  if (!items.length)
+    return <p className="px-2 py-10 text-center text-sm text-neutral-400">Your list is empty. Add things and they’re sorted by aisle.</p>;
+  const by = new Map<string, ReminderDTO[]>();
+  for (const r of items) {
+    const k = aisleOf(r.title).key;
+    by.set(k, [...(by.get(k) ?? []), r]);
+  }
+  return (
+    <>
+      {AISLES.map((a) => {
+        const group = by.get(a.key);
+        if (!group) return null;
+        return (
+          <div key={a.key}>
+            <SectionHead>{a.icon} {a.name}</SectionHead>
+            <List row={row} items={group.sort((x, y) => x.title.localeCompare(y.title))} showCategory={false} />
+          </div>
+        );
+      })}
+    </>
   );
 }
 

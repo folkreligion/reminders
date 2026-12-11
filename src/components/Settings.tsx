@@ -58,6 +58,10 @@ export default function Settings() {
         <NudgeDefaults />
       </Section>
 
+      <Section title="Leftovers">
+        <LeftoverDays />
+      </Section>
+
       <Section title="Alarms">
         <AlarmInfo />
       </Section>
@@ -70,7 +74,7 @@ export default function Settings() {
           <Tip ex="!nag">Keeps notifying until you mark it done</Tip>
           <Tip ex="laundry alarm 40 min, wake up 6am !alarm">Rings as an alarm until you stop or snooze it (also 1h30m)</Tip>
           <Tip ex="!quiet">No alarm, just a notification</Tip>
-          <Tip ex="leftover chili, milk exp 12/20 #fridge">Kitchen: tracks when food expires and reminds you the day before</Tip>
+          <Tip ex="leftover chili, milk exp 12/20 #fridge">Kitchen: tracks when food expires and reminds you that morning</Tip>
           <Tip ex="📷 + #movies">Type a tag, then tap the camera to add a screenshot: it fills in the book or movie title</Tip>
           <Tip ex="pay rent on the 1st every month #home !nag">All together</Tip>
         </ul>
@@ -632,6 +636,29 @@ function NudgeDefaults() {
         </select>
       </label>
       <p className="text-xs text-neutral-500">Applies on this website and the iPhone app.</p>
+    </div>
+  );
+}
+
+function LeftoverDays() {
+  const prefs = usePrefs();
+  return (
+    <div className="space-y-2 text-sm">
+      <label className="flex items-center justify-between gap-3">
+        <span>
+          <span className="block font-medium">Remind me about leftovers after</span>
+          <span className="block text-xs text-neutral-500">Anything added to Leftovers gets a reminder this many days later. Change it per item in its details.</span>
+        </span>
+        <select
+          value={prefs.leftoverDays ?? 4}
+          onChange={(e) => savePrefs({ leftoverDays: Number(e.target.value) })}
+          className="rounded-lg border border-black/10 bg-transparent px-2 py-1.5 dark:border-white/15"
+        >
+          {[1, 2, 3, 4, 5, 6, 7, 10, 14].map((d) => (
+            <option key={d} value={d}>{d === 1 ? "1 day" : `${d} days`}</option>
+          ))}
+        </select>
+      </label>
     </div>
   );
 }

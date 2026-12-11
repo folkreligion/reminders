@@ -52,6 +52,8 @@ export function KitchenFields({ r, onPatch, field }: { r: ReminderDTO; onPatch: 
         />
         {[
           ["3 days", 3],
+          ["4 days", 4],
+          ["5 days", 5],
           ["1 week", 7],
           ["1 month", 30],
           ["3 months", 90],
@@ -67,7 +69,7 @@ export function KitchenFields({ r, onPatch, field }: { r: ReminderDTO; onPatch: 
       </div>
       <p className="text-xs text-neutral-500">
         {r.expiresOn
-          ? `${expiryLabel(r.expiresOn, today).text}. You'll get a reminder ${lead === 1 ? "the day before" : "a week before"} at ${clockLabel(allDayTime)}.`
+          ? `${expiryLabel(r.expiresOn, today).text}. You'll get a reminder ${lead === 0 ? "that morning" : lead === 1 ? "the day before" : "a week before"} at ${clockLabel(allDayTime)}.`
           : "No expiration date. Pick one to get a reminder before it goes bad."}
       </p>
     </div>

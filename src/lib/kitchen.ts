@@ -5,8 +5,9 @@
 //   "rice best by march #pantry" → Pantry, expires Mar 1
 //   "frozen soup"             → Freezer, expires in 3 months
 //
-// You get a notification at 9 AM the day before it expires (a week before
-// for the freezer and pantry). Runs on the server and in the browser.
+// You get a notification at 9 AM the morning it expires (a week before
+// for the freezer and pantry). Leftovers keep 4 days unless you change that
+// in Settings. Runs on the server and in the browser.
 import { TZDate } from "@date-fns/tz";
 import { parseHHMM } from "./parse";
 
@@ -19,7 +20,7 @@ export const STORAGE_ICON: Record<Storage, string> = { fridge: "🧊", freezer: 
 export const KITCHEN_TAGS = ["kitchen", "leftovers", "leftover", "fridge", "freezer", "pantry", "food", "groceries"];
 
 /** Days ahead of expiry to remind you. */
-export const LEAD_DAYS: Record<Storage, number> = { fridge: 1, freezer: 7, pantry: 7 };
+export const LEAD_DAYS: Record<Storage, number> = { fridge: 0, freezer: 7, pantry: 7 };
 
 /** YYYY-MM-DD for a moment, in a time zone. */
 export function localDate(at: Date, tz: string) {
@@ -48,9 +49,11 @@ export function storageFrom(text: string, tag: string | null): Storage | null {
   return null;
 }
 
-/** How long something keeps when no date was given (leftovers: 3–4 days). */
-export function defaultDays(text: string, storage: Storage): number | null {
-  if (/\bleftovers?\b|\bcooked\b/i.test(text)) return storage === "freezer" ? 90 : 4;
+export const LEFTOVER_DAYS = 4;
+
+/** How long something keeps when no date was given (leftovers: 4 days, or your setting). */
+export function defaultDays(text: string, storage: Storage, leftoverDays = LEFTOVER_DAYS, allLeftovers = false): number | null {
+  if (allLeftovers || /\bleftovers?\b|\bcooked\b/i.test(text)) return storage === "freezer" ? 90 : leftoverDays;
   if (storage === "freezer") return 90;
   return null;
 }
@@ -68,19 +71,19 @@ export function cleanKitchenTitle(title: string) {
 export function kitchenDetails(
   text: string,
   parsed: { title: string; dueAt: Date | null; categoryTag: string | null },
-  opts: { timezone: string; now?: Date },
+  opts: { timezone: string; now?: Date; leftoverDays?: number; leftovers?: boolean },
 ) {
   const now = opts.now ?? new Date();
   const storage = storageFrom(text, parsed.categoryTag) ?? "fridge";
   let expiresOn: string | null = parsed.dueAt ? localDate(parsed.dueAt, opts.timezone) : null;
   if (!expiresOn) {
-    const days = defaultDays(text, storage);
+    const days = defaultDays(text, storage, opts.leftoverDays, opts.leftovers);
     if (days !== null) expiresOn = addDaysToDate(localDate(now, opts.timezone), days);
   }
   return { title: cleanKitchenTitle(parsed.title), storage, expiresOn };
 }
 
-/** When to notify: at the all-day time (9 AM by default), a day (or a week) before it expires; never in the past. */
+/** When to notify: at the all-day time (9 AM by default) the day it expires (a week before for freezer and pantry); never in the past. */
 export function kitchenReminderAt(
   expiresOn: string | null,
   storage: Storage | null,

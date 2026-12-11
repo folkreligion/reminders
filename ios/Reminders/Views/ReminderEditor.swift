@@ -66,6 +66,10 @@ struct ReminderEditor: View {
                 }
             }
 
+            if store.categories.first(where: { $0.id == r.wrappedValue.categoryId })?.kind == "kitchen" {
+                KitchenSection(r: r)
+            }
+
             StepsSection(parent: r.wrappedValue)
 
             Section("When") {
@@ -221,6 +225,8 @@ struct ReminderEditor: View {
         if d.place != o.place { f["place"] = d.place?.json ?? NSNull() }
         if d.focused != o.focused { f["focused"] = d.focused }
         if d.categoryId != o.categoryId { f["categoryId"] = d.categoryId ?? NSNull() }
+        if d.expiresOn != o.expiresOn { f["expiresOn"] = d.expiresOn ?? NSNull() }
+        if d.storage != o.storage { f["storage"] = d.storage ?? NSNull() }
         if d.isDone != o.isDone { f["completed"] = d.isDone }
         original = d
         guard !f.isEmpty else { return }
@@ -256,5 +262,52 @@ struct StepsSection: View {
                     }
             }
         }
+    }
+}
+
+/// Leftovers and food: where it's kept and when it expires (the reminder follows).
+struct KitchenSection: View {
+    @Binding var r: Reminder
+
+    var body: some View {
+        Section {
+            Picker("Kept in", selection: Binding(get: { r.storage ?? "fridge" }, set: { r.storage = $0 })) {
+                Text("🧊 Fridge").tag("fridge")
+                Text("❄️ Freezer").tag("freezer")
+                Text("🥫 Pantry").tag("pantry")
+            }
+            .pickerStyle(.segmented)
+            Toggle("Expires", isOn: Binding(
+                get: { r.expiresOn != nil },
+                set: { on in r.expiresOn = on ? Self.inDays(4) : nil }
+            ))
+            if let e = r.expiresOn, let date = DateFormatter.day.date(from: e) {
+                DatePicker("Date", selection: Binding(
+                    get: { date },
+                    set: { r.expiresOn = DateFormatter.day.string(from: $0) }
+                ), displayedComponents: .date)
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach([("3 days", 3), ("4 days", 4), ("5 days", 5), ("1 week", 7), ("1 month", 30), ("3 months", 90)], id: \.1) { label, days in
+                        Button(label) { r.expiresOn = Self.inDays(days) }
+                            .font(.subheadline.weight(.medium))
+                            .padding(.horizontal, 10).padding(.vertical, 5)
+                            .background(Theme.tide.opacity(0.12), in: Capsule())
+                            .buttonStyle(.plain)
+                    }
+                }
+            }
+        } header: {
+            Text("Kitchen")
+        } footer: {
+            Text((r.storage ?? "fridge") == "fridge"
+                 ? "You'll get a reminder the morning it expires."
+                 : "You'll get a reminder a week before it expires.")
+        }
+    }
+
+    static func inDays(_ n: Int) -> String {
+        DateFormatter.day.string(from: Calendar.current.date(byAdding: .day, value: n, to: Date()) ?? Date())
     }
 }

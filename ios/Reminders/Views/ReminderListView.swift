@@ -61,7 +61,20 @@ struct ReminderListView: View {
                         .listRowBackground(Color.clear)
                 }
             }
-            if let category, category.subLayout == "row", !store.categories.sections(of: category.id).isEmpty {
+            if let category, category.kind == "groceries" {
+                // Sorted into store aisles, in the order you'd walk them.
+                let byAisle = Dictionary(grouping: items) { Aisles.of($0.title).key }
+                if items.isEmpty {
+                    Section { Text("Your list is empty. Add things and they're sorted by aisle.").foregroundStyle(.secondary) }
+                }
+                ForEach(Aisles.all.filter { byAisle[$0.key] != nil }) { a in
+                    Section {
+                        rows((byAisle[a.key] ?? []).sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending })
+                    } header: {
+                        Text("\(a.icon) \(a.name)").font(.system(.subheadline, design: .rounded, weight: .heavy)).foregroundStyle(.primary).textCase(nil)
+                    }
+                }
+            } else if let category, category.subLayout == "row", !store.categories.sections(of: category.id).isEmpty {
                 let sections = store.categories.sections(of: category.id)
                 let ids = Set([category.id] + sections.map(\.id))
                 Section {
