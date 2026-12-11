@@ -136,3 +136,26 @@ test("a #parent/section tag", () => {
   assert.equal(r.categoryTag, "house/basement");
   assert.equal(r.title, "Clean the dryer vent");
 });
+
+// Now is Wednesday 10:00 AM.
+test("a bare hour means the next sensible one", () => {
+  assert.equal(local(p("meeting at 4").dueAt), "12/2/26, 4:00 PM");
+  assert.equal(local(p("buy milk at 5:00").dueAt), "12/2/26, 5:00 PM");
+  assert.equal(local(p("gym at 11").dueAt), "12/2/26, 11:00 AM");
+  assert.equal(local(p("call at 9").dueAt), "12/2/26, 9:00 PM");
+  assert.equal(local(p("flight tomorrow at 7").dueAt), "12/3/26, 7:00 PM");
+  assert.equal(local(p("wake up tomorrow at 6am").dueAt), "12/3/26, 6:00 AM");
+  assert.equal(local(p("lunch at 12:30").dueAt), "12/2/26, 12:30 PM");
+});
+
+test("today's weekday already past moves to next week", () => {
+  assert.equal(local(p("pay rent wednesday 9am").dueAt), "12/9/26, 9:00 AM");
+  assert.equal(local(p("pay rent wednesday 3pm").dueAt), "12/2/26, 3:00 PM");
+});
+
+test("tonight and this afternoon get times", () => {
+  const r = p("call bob tonight");
+  assert.equal(r.allDay, false);
+  assert.equal(local(r.dueAt), "12/2/26, 8:00 PM");
+  assert.equal(local(p("call jen this afternoon").dueAt), "12/2/26, 3:00 PM");
+});

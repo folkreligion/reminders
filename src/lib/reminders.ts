@@ -122,9 +122,16 @@ export async function resolveCategoryTag(userId: string, tag: string, contextId?
 export async function createFromText(
   user: User,
   text: string,
-  opts: { source?: string; categoryId?: string | null; notes?: string; title?: string; creator?: string } = {},
+  opts: { source?: string; categoryId?: string | null; notes?: string; title?: string; creator?: string; day?: string } = {},
 ) {
   const parsed = parseReminder(text, { timezone: user.timezone, allDayTime: user.allDayTime });
+  // No date typed, but added from a day's list: that day, as an all-day reminder.
+  if (!parsed.dueAt && opts.day) {
+    const [y, m, d] = opts.day.split("-").map(Number);
+    const [h, min] = parseHHMM(user.allDayTime);
+    parsed.dueAt = new Date(new TZDate(y, m - 1, d, h, min, user.timezone).getTime());
+    parsed.allDay = true;
+  }
   // A suggested title (e.g. from a photo) is used unless the text has its own,
   // so "#movies" plus a screenshot becomes the movie's name.
   const ownTitle = /[\p{L}\p{N}]/u.test(text.replace(/(^|\s)[#!][\p{L}\p{N}_-]+/gu, " ")) ? parsed.title : "";

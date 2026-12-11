@@ -164,9 +164,21 @@ export function parseReminder(
     { forwardDate: true },
   );
   const r = results[0];
+  // "tonight", "this afternoon": chrono knows the day but not a usable hour.
+  const PART_OF_DAY: [RegExp, number][] = [
+    [/\btonight\b/i, 20],
+    [/\b(?:this\s+)?evening\b/i, 18],
+    [/\b(?:this\s+)?afternoon\b/i, 15],
+    [/\bthis\s+morning\b/i, 9],
+  ];
+  const partHour = r && !r.start.isCertain("hour") ? PART_OF_DAY.find(([re]) => re.test(r.text))?.[1] : undefined;
   if (r) {
     if (r.start.isCertain("hour")) {
-      dueAt = r.start.date();
+      dueAt = sensibleTime(r, now, tz);
+    } else if (partHour !== undefined) {
+      dueAt = new Date(
+        new TZDate(r.start.get("year")!, r.start.get("month")! - 1, r.start.get("day")!, partHour, 0, tz).getTime(),
+      );
     } else {
       dueAt = new Date(
         new TZDate(r.start.get("year")!, r.start.get("month")! - 1, r.start.get("day")!, DAY_H, DAY_M, tz).getTime(),
@@ -190,4 +202,36 @@ export function parseReminder(
   if (!title) title = tidy(input.replace(PREFIX, "")) || input.trim();
 
   return { title, dueAt, allDay, recurrence, nag, categoryTag, timer: false, alarm };
+}
+
+/**
+ * A typed time as people mean it: "at 4" in the morning means 4 PM, "at 9"
+ * after 9 AM means 9 PM tonight, and "friday 9am" said on a Friday after 9
+ * means next Friday.
+ */
+function sensibleTime(r: chrono.ParsedResult, now: Date, tz: string): Date {
+  let due = r.start.date();
+  const hasDay = r.start.isCertain("day") || r.start.isCertain("weekday");
+  if (!r.start.isCertain("meridiem")) {
+    const h = r.start.get("hour")!;
+    const min = r.start.get("minute") ?? 0;
+    if (h >= 1 && h <= 11) {
+      const day = hasDay ? new TZDate(due.getTime(), tz) : new TZDate(now.getTime(), tz);
+      const at = (hour: number, plusDays = 0) =>
+        new Date(new TZDate(day.getFullYear(), day.getMonth(), day.getDate() + plusDays, hour, min, tz).getTime());
+      if (hasDay) {
+        // A named day: 1–7 o'clock almost always means afternoon/evening.
+        due = at(h <= 7 ? h + 12 : h);
+      } else {
+        // No day: the next of h AM / h PM, preferring PM for 1–7.
+        const options = h <= 7 ? [at(h + 12), at(h + 12, 1)] : [at(h), at(h + 12), at(h, 1)];
+        due = options.find((d) => d.getTime() > now.getTime()) ?? options[options.length - 1];
+      }
+    }
+  }
+  // "friday 9am" on a Friday after 9: next week, not an hour ago.
+  if (r.start.isCertain("weekday") && !r.start.isCertain("day") && due.getTime() <= now.getTime()) {
+    due = new Date(due.getTime() + 7 * 86_400_000);
+  }
+  return due;
 }

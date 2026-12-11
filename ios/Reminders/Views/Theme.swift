@@ -15,7 +15,7 @@ enum Theme {
     static let card = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.08, green: 0.14, blue: 0.21, alpha: 1) : .white })
     static let line = Color.primary.opacity(0.08)
 
-    static let palette = ["#2563eb", "#16a34a", "#db2777", "#ea580c", "#7c3aed", "#0891b2", "#ca8a04", "#dc2626", "#64748b", "#0f8b8d", "#0b2545", "#e4572e"]
+    static let palette = Icons.colors
 }
 
 extension View {

@@ -23,6 +23,8 @@ const Body = z.object({
   notes: z.string().max(5000).optional(),
   // Books/movies/TV: the author or director, typed in its own box.
   creator: z.string().trim().max(200).optional(),
+  // Added from a day's list (Today, a calendar day): used only when the text has no date.
+  day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 });
 
 export const POST = handler(async (req: Request) => {
@@ -34,6 +36,7 @@ export const POST = handler(async (req: Request) => {
     notes: parsed.data.notes,
     title: parsed.data.title,
     creator: parsed.data.creator,
+    day: parsed.data.day,
   }).catch((e: Error) => {
     if (e.message === "Unknown category" || e.message === "Nothing to add") throw new HttpError(400, e.message);
     throw e;
