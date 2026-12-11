@@ -91,7 +91,7 @@ extension View {
 struct Wordmark: View {
     var size: CGFloat = 24
     var body: some View {
-        (Text("anchor").foregroundStyle(.primary) + Text(".").foregroundStyle(Theme.tide))
+        Text("anchor\(Text(".").foregroundStyle(Theme.tide))")
             .font(.system(size: size, weight: .black, design: .default))
             .tracking(-0.8)
             .accessibilityLabel("Anchor")
