@@ -107,4 +107,7 @@ export type Prefs = {
   morningSent?: string;
   /** Days a new leftover keeps, before the reminder (default 4). */
   leftoverDays?: number;
+  /** Home page order, arranged by dragging: the list tiles, and the cards. */
+  homeTiles?: string[];
+  homeCards?: string[];
 };

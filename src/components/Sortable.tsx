@@ -1,6 +1,6 @@
 "use client";
 import { closestCenter, DndContext, KeyboardSensor, PointerSensor, TouchSensor, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
-import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { arrayMove, rectSortingStrategy, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 
 /** Drag-and-drop list: each item gets a grip handle; dropping reports the new order of ids. */
@@ -10,16 +10,22 @@ export function SortableList<T extends { id: string }>({
   render,
   as: Tag = "ul",
   className,
+  grid = false,
+  wholeItem = false,
 }: {
   items: T[];
   onReorder: (ids: string[]) => void;
   render: (item: T, handle: React.ReactNode) => React.ReactNode;
   as?: "ul" | "div";
   className?: string;
+  /** Items laid out in a grid (tiles), not a single column. */
+  grid?: boolean;
+  /** Drag the item itself (press and hold on a phone) instead of a grip. */
+  wholeItem?: boolean;
 }) {
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 120, tolerance: 8 } }),
+    useSensor(TouchSensor, { activationConstraint: wholeItem ? { delay: 350, tolerance: 6 } : { delay: 120, tolerance: 8 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
   const onDragEnd = (e: DragEndEvent) => {
@@ -29,10 +35,10 @@ export function SortableList<T extends { id: string }>({
   };
   return (
     <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
-      <SortableContext items={items.map((i) => i.id)} strategy={verticalListSortingStrategy}>
+      <SortableContext items={items.map((i) => i.id)} strategy={grid ? rectSortingStrategy : verticalListSortingStrategy}>
         <Tag className={className}>
           {items.map((item) => (
-            <SortableItem key={item.id} id={item.id} as={Tag === "ul" ? "li" : "div"}>
+            <SortableItem key={item.id} id={item.id} as={Tag === "ul" ? "li" : "div"} wholeItem={wholeItem}>
               {(handle) => render(item, handle)}
             </SortableItem>
           ))}
@@ -42,7 +48,17 @@ export function SortableList<T extends { id: string }>({
   );
 }
 
-function SortableItem({ id, as: Tag, children }: { id: string; as: "li" | "div"; children: (handle: React.ReactNode) => React.ReactNode }) {
+function SortableItem({
+  id,
+  as: Tag,
+  children,
+  wholeItem,
+}: {
+  id: string;
+  as: "li" | "div";
+  children: (handle: React.ReactNode) => React.ReactNode;
+  wholeItem?: boolean;
+}) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id });
   const handle = (
     <button
@@ -59,7 +75,8 @@ function SortableItem({ id, as: Tag, children }: { id: string; as: "li" | "div";
   return (
     <Tag
       ref={setNodeRef}
-      style={{ transform: CSS.Transform.toString(transform), transition, zIndex: isDragging ? 10 : undefined, position: "relative", opacity: isDragging ? 0.85 : 1 }}
+      {...(wholeItem ? { ...attributes, ...listeners } : {})}
+      style={{ transform: CSS.Transform.toString(transform), transition, zIndex: isDragging ? 10 : undefined, position: "relative", opacity: isDragging ? 0.85 : 1, ...(wholeItem ? { touchAction: "manipulation" } : {}) }}
     >
       {children(handle)}
     </Tag>

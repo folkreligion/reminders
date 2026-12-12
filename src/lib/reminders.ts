@@ -62,11 +62,15 @@ export function categoryDTO(c: Category): CategoryDTO {
   };
 }
 
-async function isLeftoversParent(c: Category) {
-  if (!c.parentId) return false;
+async function parentName(c: Category) {
+  if (!c.parentId) return null;
   const db = await getDb();
   const [p] = await db.select({ name: categories.name }).from(categories).where(eq(categories.id, c.parentId));
-  return !!p && /leftover/i.test(p.name);
+  return p?.name ?? null;
+}
+
+async function isLeftoversParent(c: Category) {
+  return /leftover/i.test((await parentName(c)) ?? "");
 }
 
 /** Built-in collections, created once per account (deleting one keeps it gone). */
@@ -78,18 +82,25 @@ const COLLECTIONS: { kind: CategoryKind; name: string; icon: string; color: stri
     name: "Media",
     icon: "photos",
     color: "#c026d3",
-    sections: [["Books to read", "book"], ["Movies to watch", "film"], ["Shows to watch", "tv"], ["Things to buy", "cart"], ["Websites", "website"]],
+    sections: [["Books to read", "book"], ["Movies to watch", "film"], ["Shows to watch", "tv"], ["Music to hear", "music"], ["Things to buy", "cart"], ["Websites", "website"]],
   },
   { kind: "places", name: "Places to Go", icon: "map", color: "#16a34a" },
   { kind: "recipes", name: "Recipes", icon: "chef", color: "#ea580c" },
   { kind: "groceries", name: "Groceries", icon: "basket", color: "#0f8b8d" },
   { kind: "kitchen", name: "Leftovers", icon: "kitchen", color: "#e4572e" },
 ];
-const SEED_VERSION = 2;
+const SEED_VERSION = 3;
 
 export async function ensureCollections(user: User) {
   if ((user.prefs?.seeded ?? 0) >= SEED_VERSION) return false;
   const db = await getDb();
+  // Claim the upgrade in one step, so two pages opening at once don't both add the lists.
+  const claimed = await db
+    .update(schema.users)
+    .set({ prefs: sql`${schema.users.prefs} || ${JSON.stringify({ seeded: SEED_VERSION })}::jsonb` })
+    .where(and(eq(schema.users.id, user.id), sql`coalesce((${schema.users.prefs}->>'seeded')::int, 0) < ${SEED_VERSION}`))
+    .returning({ id: schema.users.id });
+  if (!claimed.length) return false;
   const all = await listCategories(user.id);
   let position = all.filter((c) => !c.parentId).reduce((m, c) => Math.max(m, c.position + 1), 0);
   // An older Kitchen list: give it a Leftovers section (items there remind after a few days).
@@ -99,6 +110,15 @@ export async function ensureCollections(user: User) {
       userId: user.id, name: "Leftovers", color: kitchenTop.color, icon: "pot", kind: "kitchen", parentId: kitchenTop.id,
       position: all.filter((c) => c.parentId === kitchenTop.id).length,
     });
+  // Version 3: Music under Media, and a Pantry for food with expiry dates.
+  const mediaTop = all.find((c) => c.kind === "media" && !c.parentId);
+  if (mediaTop && !all.some((c) => c.parentId === mediaTop.id && /music|album|song/i.test(c.name)))
+    await db.insert(categories).values({
+      userId: user.id, name: "Music to hear", color: mediaTop.color, icon: "music", kind: "media", parentId: mediaTop.id,
+      position: all.filter((c) => c.parentId === mediaTop.id).length,
+    });
+  if (!all.some((c) => /pantry/i.test(c.name)))
+    await db.insert(categories).values({ userId: user.id, name: "Pantry", color: "#b45309", icon: "box", kind: "kitchen", position: position++ });
   for (const col of COLLECTIONS) {
     if (all.some((c) => c.kind === col.kind && !c.parentId)) continue;
     const [parent] = await db
@@ -108,10 +128,6 @@ export async function ensureCollections(user: User) {
     for (const [i, [name, icon]] of (col.sections ?? []).entries())
       await db.insert(categories).values({ userId: user.id, name, color: col.color, icon, kind: col.kind, parentId: parent.id, position: i });
   }
-  await db
-    .update(schema.users)
-    .set({ prefs: { ...(user.prefs ?? {}), seeded: SEED_VERSION } })
-    .where(eq(schema.users.id, user.id));
   return true;
 }
 
@@ -226,9 +242,14 @@ export async function createFromText(
           timezone: user.timezone,
           leftoverDays: user.prefs?.leftoverDays,
           leftovers: /leftover/i.test(category.name) || (await isLeftoversParent(category)),
+          // The Pantry list: things kept in the cupboard.
+          storage: /pantry/i.test(category.name) || /pantry/i.test((await parentName(category)) ?? "") ? "pantry" : undefined,
         })
       : null;
   let title = ((kitchen && ownTitle ? kitchen.title : ownTitle) || opts.title?.trim() || parsed.title).slice(0, 500);
+  // "Chicken tikka https://…": the link is kept as the reminder's link, not in its name.
+  const typedUrl = findUrl(text);
+  if (typedUrl && title.includes(typedUrl) && title.replace(typedUrl, "").trim()) title = title.replace(typedUrl, "").replace(/\s{2,}/g, " ").trim();
   let notes = opts.notes ?? "";
   // Books, movies, TV: "The Strangers by Naomi Alderman", or the author typed
   // in its own box, keeps title and author apart.

@@ -142,6 +142,18 @@ struct Prefs: Codable, Sendable, Equatable {
     var alarmSound: String?
     var leftoverDays: Int?
     var morning: MorningPrefs?
+    /// Order of the smart-list tiles and of the cards on Home (shared with the website).
+    var homeTiles: [String]?
+    var homeCards: [String]?
+}
+
+/// Saved ids first, in their saved order; anything new after them.
+func inOrder<T>(_ items: [T], _ saved: [String]?, id: (T) -> String) -> [T] {
+    guard let saved, !saved.isEmpty else { return items }
+    let rank = Dictionary(saved.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
+    return items.enumerated().sorted {
+        (rank[id($0.element)] ?? saved.count + $0.offset, $0.offset) < (rank[id($1.element)] ?? saved.count + $1.offset, $1.offset)
+    }.map(\.element)
 }
 
 /// The morning summary: on or off, when, and where the weather is for.

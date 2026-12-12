@@ -67,14 +67,14 @@ struct ReminderEditor: View {
                 }
             }
 
-            if store.categories.first(where: { $0.id == r.wrappedValue.categoryId })?.kind == "recipes" {
-                RecipeGroceriesSection(notes: r.wrappedValue.notes)
+            if store.isRecipes(r.wrappedValue.categoryId) {
+                RecipeGroceriesSection(notes: r.wrappedValue.notes, parentId: r.wrappedValue.id)
             }
 
             if store.isPlaces(r.wrappedValue.categoryId) || r.wrappedValue.spot != nil {
                 SpotSection(r: r)
             } else {
-                let isRecipe = store.categories.first(where: { $0.id == r.wrappedValue.categoryId })?.kind == "recipes"
+                let isRecipe = store.isRecipes(r.wrappedValue.categoryId)
                 if isRecipe || !(original?.url ?? "").isEmpty {
                     Section(isRecipe ? "Recipe link" : "Website") {
                         TextField("Paste a link from any website", text: Binding(
@@ -87,6 +87,14 @@ struct ReminderEditor: View {
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                        if isRecipe, let u = r.wrappedValue.url, !u.isEmpty {
+                            let had = !store.steps(of: r.wrappedValue.id).isEmpty
+                            Button(had ? "Read the recipe again" : "Get ingredients & steps from the link",
+                                   systemImage: had ? "arrow.clockwise" : "square.and.arrow.down") {
+                                let full = u.hasPrefix("http://") || u.hasPrefix("https://") ? u : "https://\(u)"
+                                Task { await store.importRecipe(r.wrappedValue.id, url: full) }
+                            }
+                        }
                     }
                 }
             }
@@ -434,12 +442,16 @@ struct SpotSection: View {
 /// Recipes: tick the ingredients you need and add them to Groceries.
 struct RecipeGroceriesSection: View {
     let notes: String
+    var parentId: String? = nil
     @Environment(Store.self) private var store
     @State private var off: Set<String> = []
     @State private var busy = false
 
     var body: some View {
-        let lines = Aisles.ingredientLines(notes)
+        // Ingredients in the notes, plus the recipe's own items that aren't "Step N:" steps.
+        let kids = parentId.map { store.steps(of: $0).map(\.title).filter { $0.range(of: #"^Step \d+:"#, options: .regularExpression) == nil } } ?? []
+        var seen = Set<String>()
+        let lines = (Aisles.ingredientLines(notes) + kids).filter { seen.insert($0.lowercased()).inserted }
         Section {
             if lines.isEmpty {
                 Text("Put the ingredients in the notes, one per line, to add them to Groceries.").foregroundStyle(.secondary)

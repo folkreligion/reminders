@@ -58,7 +58,17 @@ export function applySort(items: ReminderDTO[], p: SortPrefs, catRank: (id: stri
   );
 }
 
-export function SortMenu({ prefs, onChange, canGroup }: { prefs: SortPrefs; onChange: (p: Partial<SortPrefs>) => void; canGroup?: boolean }) {
+export function SortMenu({
+  prefs,
+  onChange,
+  canGroup,
+  groupLabel = "Show all categories",
+}: {
+  prefs: SortPrefs;
+  onChange: (p: Partial<SortPrefs>) => void;
+  canGroup?: boolean;
+  groupLabel?: string;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <div className="relative">
@@ -87,7 +97,7 @@ export function SortMenu({ prefs, onChange, canGroup }: { prefs: SortPrefs; onCh
             ))}
             <div className="my-1 border-t border-black/5 dark:border-white/10" />
             <Toggle on={prefs.triggeredFirst} onClick={() => onChange({ triggeredFirst: !prefs.triggeredFirst })}>Due now at top</Toggle>
-            {canGroup && <Toggle on={prefs.grouped} onClick={() => onChange({ grouped: !prefs.grouped })}>Show all categories</Toggle>}
+            {canGroup && <Toggle on={prefs.grouped} onClick={() => onChange({ grouped: !prefs.grouped })}>{groupLabel}</Toggle>}
           </div>
         </>
       )}

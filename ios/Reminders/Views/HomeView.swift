@@ -14,6 +14,9 @@ enum ListFilter: Hashable {
         default: return "\(self)"
         }
     }
+
+    /// The tile's name in the Home order saved to the account (the website's names).
+    var homeId: String { self == .completed ? "logbook" : key }
 }
 
 struct HomeView: View {
@@ -28,8 +31,15 @@ struct HomeView: View {
                     header
                     CalendarCard { day in path.append(ListFilter.day(day)) }
                     tiles
-                    categoriesCard(collections: true)
-                    categoriesCard(collections: false)
+                    ForEach(cardOrder, id: \.self) { key in
+                        switch key {
+                        case "collections": categoriesCard(collections: true)
+                        case "media": mediaCard
+                        default: categoriesCard(collections: false)
+                        }
+                    }
+                    Text("Tap ↕︎ to rearrange anything on this page.")
+                        .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity)
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 96)
@@ -39,6 +49,10 @@ struct HomeView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) { Wordmark() }
+                ToolbarItem(placement: .topBarLeading) {
+                    NavigationLink { CategoryOrderView() } label: { Image(systemName: "arrow.up.arrow.down") }
+                        .accessibilityLabel("Rearrange Home")
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     NavigationLink { SettingsView() } label: { Image(systemName: "gearshape.fill") }
                 }
@@ -75,15 +89,52 @@ struct HomeView: View {
 
     // MARK: Smart lists
 
-    private struct Tile: Identifiable {
+    struct Tile: Identifiable {
         var filter: ListFilter
         var title: String
         var icon: String
         var color: Color
-        var id: String { filter.key }
+        var id: String { filter.homeId }
     }
 
     private var tileList: [Tile] {
+        inOrder(HomeView.allTiles, store.prefs.homeTiles, id: \.id)
+    }
+
+    /// Collections, Media and Categories, in the order you put them (the website uses the same order).
+    private var cardOrder: [String] {
+        let keys = ["collections", "media", "categories"].filter { $0 != "media" || !mediaSections.isEmpty }
+        return inOrder(keys, store.prefs.homeCards, id: { $0 })
+    }
+
+    private var mediaTop: Category? {
+        store.categories.filter { $0.parentId == nil && $0.kind == "media" }.sorted { $0.position < $1.position }.first
+    }
+
+    private var mediaSections: [Category] {
+        guard let m = mediaTop else { return [] }
+        return store.categories.sections(of: m.id)
+    }
+
+    /// Media's own row of buttons: Books, Movies, Shows, Music…
+    @ViewBuilder private var mediaCard: some View {
+        if let m = mediaTop {
+            VStack(alignment: .leading, spacing: 8) {
+                NavigationLink(value: ListFilter.category(m.id)) {
+                    HStack(spacing: 6) {
+                        Text(m.name).font(.system(.headline, design: .rounded)).foregroundStyle(.primary)
+                        Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.tertiary)
+                    }
+                }
+                .buttonStyle(.plain)
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                    ForEach(mediaSections) { c in collectionTile(c, section: true) }
+                }
+            }
+        }
+    }
+
+    static var allTiles: [Tile] {
         [
             Tile(filter: .today, title: "Today", icon: "sun.max.fill", color: Theme.amber),
             Tile(filter: .upcoming, title: "Upcoming", icon: "calendar", color: Theme.tide),
@@ -186,7 +237,7 @@ struct HomeView: View {
         }
     }
 
-    private func collectionTile(_ c: Category) -> some View {
+    private func collectionTile(_ c: Category, section: Bool = false) -> some View {
         let n = store.items(.category(c.id)).count
         return NavigationLink(value: ListFilter.category(c.id)) {
             HStack(spacing: 10) {
@@ -204,8 +255,10 @@ struct HomeView: View {
         }
         .buttonStyle(.plain)
         .contextMenu {
-            Button("Edit", systemImage: "pencil") { editingCategory = CategoryEditTarget(categoryId: c.id, parentId: nil) }
-            Button("Add section", systemImage: "plus") { editingCategory = CategoryEditTarget(categoryId: nil, parentId: c.id) }
+            Button("Edit", systemImage: "pencil") { editingCategory = CategoryEditTarget(categoryId: c.id, parentId: c.parentId) }
+            if !section {
+                Button("Add section", systemImage: "plus") { editingCategory = CategoryEditTarget(categoryId: nil, parentId: c.id) }
+            }
         }
     }
 

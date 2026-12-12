@@ -517,7 +517,18 @@ function Categories({ cats, setCats }: { cats: CategoryDTO[]; setCats: (c: Categ
           <div className={`flex flex-wrap items-center gap-x-2 gap-y-1 py-1 ${depth ? "border-l-2 border-black/10 pl-4 dark:border-white/15" : ""}`}>
             {handle}
             <IconPicker c={c} onPick={(icon) => update(c, { icon })} />
-            <ColorPicker label={`Color for ${c.name}`} value={c.color} onPick={(color) => update(c, { color })} />
+            <ColorPicker
+              label={`Color for ${c.name}`}
+              value={c.color}
+              onPick={async (color) => {
+                await update(c, { color });
+                // A main category's sections can follow its new color.
+                const secs = cats.filter((x) => x.parentId === c.id && x.color !== color);
+                if (!secs.length || !confirm(`Use this color for ${c.name}’s ${secs.length === 1 ? "section" : `${secs.length} sections`} too?`)) return;
+                setCats(cats.map((x) => (x.id === c.id || x.parentId === c.id ? { ...x, color } : x)));
+                await Promise.all(secs.map((x) => api.updateCategory(x.id, { color }))).catch((e) => setErr((e as Error).message));
+              }}
+            />
             <input
               defaultValue={c.name}
               onBlur={(e) => e.target.value.trim() && e.target.value !== c.name && update(c, { name: e.target.value.trim() })}

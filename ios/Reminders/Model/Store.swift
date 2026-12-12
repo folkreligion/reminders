@@ -114,11 +114,46 @@ final class Store {
             reminders.append(r)
             if r.categoryId != categoryId && parentId == nil { toast = "Added to \(categories.label(for: r.categoryId))" }
             if isPlaces(r.categoryId), r.spot == nil { Task { await locate(r) } }
+            if isRecipes(r.categoryId), parentId == nil, let u = r.url, !u.isEmpty { Task { await importRecipe(r.id) } }
             reschedule()
             return r
         } catch {
             show(error)
             return nil
+        }
+    }
+
+    /// In Recipes (or one of its sections).
+    func isRecipes(_ categoryId: String?) -> Bool {
+        guard let c = categories.first(where: { $0.id == categoryId }) else { return false }
+        if c.kind == "recipes" { return true }
+        return categories.first { $0.id == c.parentId }?.kind == "recipes"
+    }
+
+    private struct RecipeResult: Decodable {
+        var reminder: Reminder
+        var steps: [Reminder]
+        var ingredients: Int
+        var stepCount: Int
+    }
+
+    /// Reads the recipe at the reminder's link (or the given one) and adds its
+    /// ingredients and steps as the reminder's own items, like on the website.
+    func importRecipe(_ id: String, url: String? = nil) async {
+        toast = "Reading the recipe…"
+        var body: [String: Any] = [:]
+        if let url { body["url"] = url }
+        do {
+            let res = try await API.get(RecipeResult.self, "/api/reminders/\(id)/recipe", method: "POST", body: body)
+            if let i = reminders.firstIndex(where: { $0.id == id }) { reminders[i] = res.reminder }
+            let have = Set(reminders.map(\.id))
+            reminders.append(contentsOf: res.steps.filter { !have.contains($0.id) })
+            toast = res.steps.isEmpty
+                ? "Nothing new in that recipe"
+                : "Added \(res.ingredients) ingredient\(res.ingredients == 1 ? "" : "s") and \(res.stepCount) step\(res.stepCount == 1 ? "" : "s")"
+        } catch {
+            toast = nil
+            show(error)
         }
     }
 

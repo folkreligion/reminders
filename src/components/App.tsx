@@ -22,7 +22,7 @@ import { ReminderRow } from "./ReminderRow";
 import { GroupSheet, ReminderSheet, sameTime } from "./ReminderSheet";
 import { AddModal, InlineAdd, type AddTarget, type CreateFn } from "./AddModal";
 import { SortableList } from "./Sortable";
-import { toggleCollapsed, usePrefs } from "./prefs";
+import { savePrefs, toggleCollapsed, usePrefs } from "./prefs";
 import { isCollection } from "@/lib/types";
 import { applySort, SortMenu, useLocalFlag, useSort, type SortPrefs } from "./sorting";
 
@@ -220,6 +220,25 @@ export default function App() {
     setTimeout(() => setOpenId(r.id), 0);
   }
 
+  /** Read a recipe's page into ingredient and step items under it. */
+  async function importRecipe(r: ReminderDTO, url?: string) {
+    try {
+      const res = await fetch(`/api/reminders/${r.id}/recipe`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(url ? { url } : {}),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Couldn’t read that recipe");
+      const got = [data.reminder, ...data.steps].filter(Boolean) as ReminderDTO[];
+      const ids = new Set(got.map((x) => x.id));
+      setReminders((rs) => [...rs.filter((x) => !ids.has(x.id)), ...got.map((x) => ({ ...x, photos: rs.find((o) => o.id === x.id)?.photos }))]);
+      setToast({ msg: `Brought in ${data.ingredients} ingredients and ${data.stepCount} steps` });
+    } catch (e) {
+      setToast({ msg: (e as Error).message });
+    }
+  }
+
   /** A recipe's ingredients onto the grocery list. */
   async function addToGroceries(items: string[]) {
     const groc = categories.find((c) => c.kind === "groceries" && !c.parentId);
@@ -255,6 +274,8 @@ export default function App() {
       const cat = await categoryOf(r);
       if (!isHere(r) && !opts.parentId) setToast({ msg: `Added to ${cat ? catLabel(cat, categories) : "Inbox"}` });
       if (cat && (cat.kind === "places" || catById.get(cat.parentId ?? "")?.kind === "places") && !r.spot) locate(r);
+      // A recipe added with its link: break it down into ingredients and steps.
+      if (cat?.kind === "recipes" && r.url && !opts.parentId) void importRecipe(r);
       return r;
     } catch (e) {
       setToast({ msg: (e as Error).message });
@@ -450,6 +471,7 @@ export default function App() {
     onPatchStep: (id: string, p: Patch) => patch(id, p),
     onDeleteStep: (id: string) => remove(id),
     onAddToGroceries: addToGroceries,
+    onImportRecipe: (url?: string) => importRecipe(r, url),
   });
   const reorderReminders = (ids: string[]) => {
     const pos = new Map(ids.map((id, i) => [id, i]));
@@ -476,6 +498,8 @@ export default function App() {
   let canSort = true;
   let body: React.ReactNode = null;
   let fabTarget: AddTarget = { categoryId: null };
+  // Lists that mix categories: what they show, for "Group by category".
+  let mixed: ReminderDTO[] | null = null;
   switch (view.kind) {
     case "home":
       canSort = false;
@@ -504,6 +528,7 @@ export default function App() {
           go={setView}
           onNewCategory={newCategory}
           onSummary={() => setSummaryOpen(true)}
+          onReorder={reorderCategories}
         />
       );
       break;
@@ -523,6 +548,7 @@ export default function App() {
       const before = (r: ReminderDTO) => (r.dueAt ? new Date(r.dueAt) < sod : !!r.expiresOn && r.expiresOn < todayStr);
       const overdue = sorted(today.filter(before));
       const rest = sorted(today.filter((r) => !before(r)));
+      mixed = today;
       body = (
         <>
           {overdue.length > 0 && (
@@ -541,6 +567,7 @@ export default function App() {
     case "upcoming": {
       title = "Upcoming";
       const later = open.filter((r) => r.dueAt && new Date(r.dueAt) > eod && !isKitchen(r));
+      mixed = later;
       if (sort.order !== "due") {
         body = <List {...listProps} items={sorted(later)} empty="Nothing scheduled after today." />;
         break;
@@ -572,6 +599,7 @@ export default function App() {
       title = format(d, "EEEE, MMM d");
       fabTarget = { categoryId: null, day: view.date };
       const items = reminders.filter((r) => r.dueAt && !r.parentId && (!r.completedAt || lingering.has(r.id)) && dayStr(new Date(r.dueAt)) === view.date);
+      mixed = items;
       body = (
         <>
           <List {...listProps} items={sorted(items)} empty="Nothing on this day." />
@@ -583,6 +611,7 @@ export default function App() {
     case "focus":
       title = "Focus";
       fabTarget = { categoryId: null, focused: true };
+      mixed = focusList;
       body = (
         <>
           <List {...listProps} items={sorted(focusList)} empty="Nothing in Focus. Open a reminder and tap ☆ to add it here." />
@@ -593,6 +622,7 @@ export default function App() {
     case "alarms":
       title = "Alarms";
       fabTarget = { categoryId: null, alarm: true };
+      mixed = alarmList;
       body = (
         <>
           <List {...listProps} items={sorted(alarmList)} empty="No alarms. Turn on Alarm when you add a reminder, or type “!alarm”." />
@@ -602,6 +632,7 @@ export default function App() {
       break;
     case "places":
       title = "Places";
+      mixed = placeList;
       body = (
         <>
           <List {...listProps} items={sorted(placeList)} />
@@ -810,6 +841,36 @@ export default function App() {
       break;
   }
 
+  // "Group by category": each category's reminders under its name and color.
+  if (mixed && sort.grouped && loaded) {
+    const items = sorted(mixed);
+    const groups: { c: CategoryDTO | null; depth: number }[] = [{ c: null, depth: 0 }, ...order];
+    const shown = groups.filter(({ c }) => items.some((r) => r.categoryId === (c?.id ?? null)));
+    body = shown.length ? (
+      shown.map(({ c, depth }, i) => (
+        <div key={c?.id ?? "inbox"} className={i ? "mt-3 border-t-2 border-black/10 pt-1 dark:border-white/10" : ""}>
+          <SectionHead className="text-neutral-800 dark:text-neutral-200">
+            <span className="inline-flex items-center gap-2">
+              {c ? <CatIcon c={c} size={depth ? 9 : 12} /> : <InboxIcon width={14} height={14} className="text-teal-600" />}
+              <span style={c ? { color: c.color } : undefined}>{c ? catLabel(c, categories) : "Inbox"}</span>
+              <span className="font-normal text-neutral-400">{items.filter((r) => r.categoryId === (c?.id ?? null)).length}</span>
+            </span>
+          </SectionHead>
+          <List {...listProps} items={items.filter((r) => r.categoryId === (c?.id ?? null))} showCategory={false} />
+        </div>
+      ))
+    ) : (
+      <p className="px-2 py-10 text-center text-sm text-neutral-400">Nothing here.</p>
+    );
+  }
+
+  /** Categories (or one category's sections) dragged into a new order. */
+  function reorderCategories(ids: string[]) {
+    const pos = new Map(ids.map((id, i) => [id, i]));
+    setCategories((cs) => cs.map((c) => (pos.has(c.id) ? { ...c, position: pos.get(c.id)! } : c)));
+    api.reorder("categories", ids).catch((e) => setToast({ msg: (e as Error).message }));
+  }
+
   async function updateCategoryLocal(c: CategoryDTO, p: Partial<CategoryDTO>) {
     setCategories((cs) => cs.map((x) => (x.id === c.id ? { ...x, ...p } : x)));
     await api.updateCategory(c.id, p).catch((e) => setToast({ msg: (e as Error).message }));
@@ -937,7 +998,7 @@ export default function App() {
             <span className="truncate">{title}</span>
           </h1>
           )}
-          {canSort && view.kind !== "home" && <SortMenu prefs={sort} onChange={setSort} canGroup={view.kind === "all"} />}
+          {canSort && view.kind !== "home" && <SortMenu prefs={sort} onChange={setSort} canGroup={view.kind !== "category" && view.kind !== "calendar" && view.kind !== "inbox" && view.kind !== "logbook"} groupLabel={view.kind === "all" ? "Show all categories" : "Group by category"} />}
         </header>
 
         <div className="flex-1 overflow-y-auto px-3 pb-32 md:px-8">
@@ -1252,8 +1313,10 @@ function Home({
   go,
   onNewCategory,
   onSummary,
+  onReorder,
 }: {
   onSummary: () => void;
+  onReorder: (ids: string[]) => void;
   counts: Counts;
   calendar: React.ReactNode;
   categories: CategoryDTO[];
@@ -1272,6 +1335,15 @@ function Home({
     { v: { kind: "logbook" }, label: "Done", color: "#6b7280", icon: "✓" },
   ];
   const card = "rounded-3xl bg-white p-4 shadow-sm ring-1 ring-black/5 dark:bg-[#13233a] dark:ring-white/10";
+  const prefs = usePrefs();
+  const top = categories.filter((c) => !c.parentId).sort((a, b) => a.position - b.position);
+  const collections = top
+    .filter((c) => isCollection(c.kind))
+    .map((c) => ({ ...c, sectionIds: sectionsOf(categories, c.id).map((x) => x.id) }));
+  const mediaTop = top.find((c) => c.kind === "media") ?? null;
+  // Media's own row of buttons: Books, Movies, Shows, Music…
+  const mediaSections = mediaTop ? sectionsOf(categories, mediaTop.id) : [];
+  const plain = top.filter((c) => !isCollection(c.kind));
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between px-1">
@@ -1281,9 +1353,15 @@ function Home({
         </button>
       </div>
       <div className={card}>{calendar}</div>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {tiles.map((t) => (
-          <button key={t.label} onClick={() => go(t.v)} className={`${card} p-3 text-left transition hover:-translate-y-0.5 hover:shadow-md`}>
+      <SortableList
+        as="div"
+        grid
+        wholeItem
+        className="grid grid-cols-2 gap-3 sm:grid-cols-4"
+        items={inOrder(tiles.map((t) => ({ ...t, id: t.v.kind })), prefs.homeTiles)}
+        onReorder={(ids) => savePrefs({ homeTiles: ids })}
+        render={(t) => (
+          <button onClick={() => go(t.v)} className={`${card} w-full p-3 text-left transition hover:-translate-y-0.5 hover:shadow-md`}>
             <div className="flex items-start justify-between">
               <span className="grid h-8 w-8 place-items-center rounded-full text-sm text-white" style={{ background: t.color }}>{t.icon}</span>
               {t.n !== undefined && <span className="text-2xl font-bold tabular-nums">{t.n}</span>}
@@ -1293,61 +1371,134 @@ function Home({
               {t.note && <span className="text-xs font-bold text-[#e4572e]">{t.note}</span>}
             </div>
           </button>
-        ))}
-      </div>
-      <div className={card}>
-        <h2 className="mb-2 text-base font-bold">Collections</h2>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          {categories
-            .filter((c) => !c.parentId && isCollection(c.kind))
-            .sort((a, b) => a.position - b.position)
-            .map((c) => {
-              const ids = new Set([c.id, ...sectionsOf(categories, c.id).map((s) => s.id)]);
-              const n = countFor(ids);
-              return (
-                <button
-                  key={c.id}
-                  onClick={() => go({ kind: "category", id: c.id })}
-                  className="flex items-center gap-2 rounded-2xl p-2.5 text-left transition hover:brightness-95"
-                  style={{ background: c.color + "1f" }}
-                >
-                  <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white dark:bg-black/30">
-                    <CatIcon c={c} size={16} />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-bold">{c.name}</span>
-                    <span className="block text-xs text-neutral-500">{n} item{n === 1 ? "" : "s"}</span>
-                  </span>
-                </button>
-              );
-            })}
-        </div>
-      </div>
-      <div className={card}>
-        <div className="mb-1 flex items-center justify-between">
-          <h2 className="text-base font-bold">Categories</h2>
-          <button onClick={onNewCategory} className="rounded-full px-2 py-0.5 text-sm font-semibold text-teal-700 hover:bg-teal-50 dark:text-teal-400 dark:hover:bg-teal-950">+ New</button>
-        </div>
-        {treeOrder(categories.filter((c) => !isCollection((c.parentId ? categories.find((p) => p.id === c.parentId) : c)?.kind ?? "normal"))).map(({ c, depth }, i) => {
-          const ids = new Set([c.id, ...(depth === 0 ? sectionsOf(categories, c.id).map((s) => s.id) : [])]);
-          const n = countFor(ids);
-          return (
-            <button
-              key={c.id}
-              onClick={() => go({ kind: "category", id: c.id })}
-              className={`flex w-full items-center gap-3 rounded-lg px-1 py-2 text-left hover:bg-black/5 dark:hover:bg-white/5 ${
-                depth ? "pl-8 font-bold" : i ? "border-t border-black/10 dark:border-white/10" : ""
-              }`}
-            >
-              <span className="flex w-5 justify-center"><CatIcon c={c} size={depth ? 10 : 16} faded={!!depth} /></span>
-              <span className={`min-w-0 flex-1 truncate ${depth ? "text-sm" : "font-medium"}`}>{c.name}</span>
-              {n > 0 && <span className="text-sm tabular-nums text-neutral-400">{n}</span>}
-            </button>
-          );
-        })}
-        {!categories.length && <p className="py-3 text-sm text-neutral-400">No categories yet.</p>}
-      </div>
+        )}
+      />
+      <SortableList
+        as="div"
+        className="space-y-4"
+        items={inOrder(
+          [{ id: "collections" }, { id: "media" }, { id: "categories" }].filter((x) => x.id !== "media" || mediaSections.length),
+          prefs.homeCards,
+        )}
+        onReorder={(ids) => savePrefs({ homeCards: ids })}
+        render={(x, handle) =>
+          x.id === "collections" ? (
+            <div className={card}>
+              <CardHead handle={handle}>Collections</CardHead>
+              <TileGrid items={collections} onReorder={onReorder} go={go} countFor={countFor} withSections />
+            </div>
+          ) : x.id === "media" && mediaTop ? (
+            <div className={card}>
+              <CardHead handle={handle}>
+                <button onClick={() => go({ kind: "category", id: mediaTop.id })} className="hover:underline">{mediaTop.name}</button>
+              </CardHead>
+              <TileGrid items={mediaSections} onReorder={onReorder} go={go} countFor={countFor} />
+            </div>
+          ) : (
+            <div className={card}>
+              <CardHead
+                handle={handle}
+                action={<button onClick={onNewCategory} className="rounded-full px-2 py-0.5 text-sm font-semibold text-teal-700 hover:bg-teal-50 dark:text-teal-400 dark:hover:bg-teal-950">+ New</button>}
+              >
+                Categories
+              </CardHead>
+              <SortableList
+                as="div"
+                wholeItem
+                items={plain}
+                onReorder={onReorder}
+                render={(c) => {
+                  const secs = sectionsOf(categories, c.id);
+                  const row = (x: CategoryDTO, depth: number, n: number) => (
+                    <button
+                      key={x.id}
+                      onClick={() => go({ kind: "category", id: x.id })}
+                      className={`flex w-full items-center gap-3 rounded-lg px-1 py-2 text-left hover:bg-black/5 dark:hover:bg-white/5 ${depth ? "pl-8 font-bold" : ""}`}
+                    >
+                      <span className="flex w-5 justify-center"><CatIcon c={x} size={depth ? 10 : 16} faded={!!depth} /></span>
+                      <span className={`min-w-0 flex-1 truncate ${depth ? "text-sm" : "font-medium"}`}>{x.name}</span>
+                      {n > 0 && <span className="text-sm tabular-nums text-neutral-400">{n}</span>}
+                    </button>
+                  );
+                  return (
+                    <div className="border-t border-black/10 first:border-t-0 dark:border-white/10">
+                      {row(c, 0, countFor(new Set([c.id, ...secs.map((x) => x.id)])))}
+                      {secs.map((x) => row(x, 1, countFor(new Set([x.id]))))}
+                    </div>
+                  );
+                }}
+              />
+              {!plain.length && <p className="py-3 text-sm text-neutral-400">No categories yet.</p>}
+            </div>
+          )
+        }
+      />
+      <p className="text-center text-xs text-neutral-400">Drag (or press and hold) to rearrange anything on this page.</p>
     </div>
+  );
+}
+
+/** Things in the order they were arranged; anything new goes at the end. */
+function inOrder<T extends { id: string }>(items: T[], order: string[] | undefined) {
+  if (!order?.length) return items;
+  const rank = (id: string) => {
+    const i = order.indexOf(id);
+    return i < 0 ? order.length : i;
+  };
+  return [...items].sort((a, b) => rank(a.id) - rank(b.id));
+}
+
+function CardHead({ handle, action, children }: { handle: React.ReactNode; action?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <div className="-ml-2 mb-2 flex items-center gap-1">
+      {handle}
+      <h2 className="flex-1 text-base font-bold">{children}</h2>
+      {action}
+    </div>
+  );
+}
+
+/** Colored buttons for collections, or Media's sections (Books, Movies, Music…). */
+function TileGrid({
+  items,
+  onReorder,
+  go,
+  countFor,
+  withSections = false,
+}: {
+  items: (CategoryDTO & { sectionIds?: string[] })[];
+  onReorder: (ids: string[]) => void;
+  go: (v: View) => void;
+  countFor: (ids: Set<string>) => number;
+  withSections?: boolean;
+}) {
+  return (
+    <SortableList
+      as="div"
+      grid
+      wholeItem
+      className="grid grid-cols-2 gap-2 sm:grid-cols-4"
+      items={items}
+      onReorder={onReorder}
+      render={(c) => {
+        const n = countFor(new Set([c.id, ...(withSections ? c.sectionIds ?? [] : [])]));
+        return (
+          <button
+            onClick={() => go({ kind: "category", id: c.id })}
+            className="flex w-full items-center gap-2 rounded-2xl p-2.5 text-left transition hover:brightness-95"
+            style={{ background: c.color + "1f" }}
+          >
+            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white dark:bg-black/30">
+              <CatIcon c={c} size={16} />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-bold">{c.name}</span>
+              <span className="block text-xs text-neutral-500">{n} item{n === 1 ? "" : "s"}</span>
+            </span>
+          </button>
+        );
+      }}
+    />
   );
 }
 

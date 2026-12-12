@@ -276,7 +276,7 @@ struct ReminderListView: View {
             }
             Toggle(isOn: $sort.triggeredFirst) { Label("Due now at the top", systemImage: "bell.badge") }
             if groupable {
-                Toggle(isOn: $sort.grouped) { Label("Show all categories", systemImage: "square.grid.2x2") }
+                Toggle(isOn: $sort.grouped) { Label(filter == .all ? "Show all categories" : "Group by category", systemImage: "square.grid.2x2") }
             }
         } label: {
             Image(systemName: "arrow.up.arrow.down.circle")
@@ -438,7 +438,7 @@ struct ReminderRow: View {
     /// Books, movies and shows get a cover and an About button.
     private var isMedia: Bool {
         let r = reminder
-        if MediaHead(notes: r.notes) != nil || r.cover != nil { return true }
+        if MediaHead(notes: r.notes) != nil { return true }
         guard let c = store.categories.first(where: { $0.id == r.categoryId }), c.kind == "media" else { return false }
         return c.name.range(of: #"\b(books?|read|novels?|movies?|films?|tv|shows?|series)\b"#, options: [.regularExpression, .caseInsensitive]) != nil
     }
@@ -454,13 +454,16 @@ struct ReminderRow: View {
             .accessibilityLabel(r.isDone ? "Mark not done" : "Mark done")
 
             if let c = r.cover, let u = URL(string: c) {
-                Button { showingAbout = true } label: {
-                    AsyncImage(url: u) { img in img.resizable().scaledToFill() } placeholder: { Color.secondary.opacity(0.15) }
-                        .frame(width: 32, height: 48)
-                        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                let img = AsyncImage(url: u) { img in img.resizable().scaledToFill() } placeholder: { Color.secondary.opacity(0.15) }
+                    .frame(width: 32, height: 48)
+                    .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                if isMedia {
+                    Button { showingAbout = true } label: { img }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("About \(r.title)")
+                } else {
+                    img.accessibilityHidden(true)
                 }
-                .buttonStyle(.borderless)
-                .accessibilityLabel("About \(r.title)")
             }
 
             VStack(alignment: .leading, spacing: 4) {

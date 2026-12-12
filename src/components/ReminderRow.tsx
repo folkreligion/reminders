@@ -14,6 +14,7 @@ import { AboutModal } from "./About";
 import { ExpiryBadge, KitchenFields } from "./Kitchen";
 import { directionsUrl, SpotField } from "./Places";
 import { ingredientLines } from "@/lib/aisles";
+import { isStepTitle } from "@/lib/recipe";
 import { STORAGE_ICON, STORAGE_LABEL } from "@/lib/kitchen";
 import { catLabel, treeOrder } from "@/lib/category-tree";
 import { hasActiveTimer, SnoozeMenu, TimerBadge } from "./snooze";
@@ -37,6 +38,8 @@ type Props = {
   onDeleteStep?: (id: string) => void;
   /** Recipes: put ingredient lines on the grocery list. */
   onAddToGroceries?: (items: string[]) => Promise<void>;
+  /** Recipes: read the recipe at its link into ingredient and step items. */
+  onImportRecipe?: (url?: string) => Promise<void>;
   /** Drag handle, when the list is in "my order". */
   handle?: React.ReactNode;
   /** Smaller row (Places to Go). */
@@ -62,7 +65,7 @@ export function ReminderRow(props: Props) {
   const overdue = !done && isOverdue(r.dueAt, r.allDay);
   // Books, movies and shows: a cover and an About button.
   const mediaHead = splitMediaNotes(r.notes).head;
-  const isMedia = !!mediaHead || !!mediaKindOf(cat) || !!r.cover;
+  const isMedia = !!mediaHead || !!mediaKindOf(cat) || (!!r.cover && cat?.kind !== "recipes" && !!r.notes.match(/^(Book|Movie|TV show)/));
   // Offer snooze once something is due, about to be due, or counting down.
   const canSnooze =
     !done && !!r.dueAt && (overdue || hasActiveTimer(r) || (!r.allDay && +new Date(r.dueAt) - Date.now() < 60 * 60_000));
@@ -126,7 +129,7 @@ export function ReminderRow(props: Props) {
             )}
           </button>
           {r.cover && (
-            <button onClick={() => setAbout(true)} aria-label={`About ${r.title}`} className="shrink-0">
+            <button onClick={() => (isMedia ? setAbout(true) : onOpen(!open))} aria-label={isMedia ? `About ${r.title}` : r.title} className="shrink-0">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={r.cover} alt="" loading="lazy" className="h-12 w-8 rounded object-cover shadow-sm ring-1 ring-black/10 dark:ring-white/10" />
             </button>
@@ -409,9 +412,24 @@ function Editor(props: Props) {
       <PhotoPanel r={r} onPatch={onPatch} onPhotosChange={onPhotosChange} findMatches={kind !== "kitchen"} />
 
       {kind === "kitchen" && <KitchenFields r={r} onPatch={onPatch} field={field} />}
-      {kind === "recipes" && props.onAddToGroceries && <RecipeGroceries notes={notes} onAdd={props.onAddToGroceries} />}
+      {kind === "recipes" && props.onAddToGroceries && (
+        <RecipeGroceries
+          // Ingredients typed in the notes, and ones read from the recipe's page (its items that aren't steps).
+          lines={[...ingredientLines(notes), ...(props.steps ?? []).map((s) => s.title).filter((t) => !isStepTitle(t))]}
+          onAdd={props.onAddToGroceries}
+        />
+      )}
       {(kind === "places" || r.spot) && <SpotField r={r} onPatch={onPatch} field={field} near={null} />}
-      {kind !== "places" && !r.spot && (kind === "recipes" || r.url) && <LinkField r={r} onPatch={onPatch} field={field} label={kind === "recipes" ? "Recipe link" : "Website"} />}
+      {kind !== "places" && !r.spot && (kind === "recipes" || r.url) && (
+        <LinkField
+          r={r}
+          onPatch={onPatch}
+          field={field}
+          label={kind === "recipes" ? "Recipe link" : "Website"}
+          onImport={kind === "recipes" ? props.onImportRecipe : undefined}
+          imported={(props.steps ?? []).length > 0}
+        />
+      )}
 
       <WhenSection r={r} onPatch={onPatch} field={field} />
 
@@ -506,8 +524,28 @@ function Steps({ steps = [], onAddStep, onPatchStep, onDeleteStep }: Props) {
 }
 
 /** A reminder's own web link, e.g. where a recipe came from. */
-function LinkField({ r, onPatch, field, label }: { r: ReminderDTO; onPatch: (p: Patch) => void; field: string; label: string }) {
+function LinkField({
+  r,
+  onPatch,
+  field,
+  label,
+  onImport,
+  imported,
+}: {
+  r: ReminderDTO;
+  onPatch: (p: Patch) => void;
+  field: string;
+  label: string;
+  onImport?: (url?: string) => Promise<void>;
+  imported?: boolean;
+}) {
   const [url, setUrl] = useState(r.url ?? "");
+  const [importing, setImporting] = useState(false);
+  const runImport = async (link?: string) => {
+    if (!onImport || importing) return;
+    setImporting(true);
+    await onImport(link).finally(() => setImporting(false));
+  };
   const [seen, setSeen] = useState(r.url);
   if (seen !== r.url) {
     setSeen(r.url);
@@ -517,7 +555,11 @@ function LinkField({ r, onPatch, field, label }: { r: ReminderDTO; onPatch: (p: 
     const v = url.trim();
     const full = v && !/^https?:\/\//.test(v) ? `https://${v}` : v;
     if (full !== url) setUrl(full);
-    if ((full || null) !== r.url) onPatch({ url: full || null });
+    if ((full || null) !== r.url) {
+      onPatch({ url: full || null });
+      // A recipe's new link: bring its ingredients and steps in.
+      if (full && onImport && !imported) void runImport(full);
+    }
   };
   return (
     <label className="block text-sm">
@@ -538,17 +580,27 @@ function LinkField({ r, onPatch, field, label }: { r: ReminderDTO; onPatch: (p: 
           </a>
         )}
       </div>
+      {onImport && r.url && (
+        <button
+          type="button"
+          onClick={() => runImport()}
+          disabled={importing}
+          className="mt-1.5 rounded-lg bg-black/5 px-2.5 py-1 text-xs font-semibold hover:bg-black/10 disabled:opacity-50 dark:bg-white/10"
+        >
+          {importing ? "Reading the recipe…" : imported ? "↻ Read the recipe again" : "⤓ Get ingredients & steps from the link"}
+        </button>
+      )}
     </label>
   );
 }
 
 /** Recipes: tick the ingredients you need and add them to Groceries. */
-function RecipeGroceries({ notes, onAdd }: { notes: string; onAdd: (items: string[]) => Promise<void> }) {
-  const lines = ingredientLines(notes);
+function RecipeGroceries({ lines: all, onAdd }: { lines: string[]; onAdd: (items: string[]) => Promise<void> }) {
+  const lines = [...new Set(all)];
   const [off, setOff] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   if (!lines.length)
-    return <p className="rounded-lg bg-black/5 px-3 py-2 text-xs text-neutral-500 dark:bg-white/5">Put the ingredients in the notes, one per line, to add them to Groceries.</p>;
+    return <p className="rounded-lg bg-black/5 px-3 py-2 text-xs text-neutral-500 dark:bg-white/5">Paste the recipe’s link below to bring in its ingredients and steps, or put the ingredients in the notes, one per line.</p>;
   const picked = lines.filter((l) => !off.has(l));
   return (
     <div className="rounded-xl bg-black/[0.03] p-3 text-sm dark:bg-white/5">

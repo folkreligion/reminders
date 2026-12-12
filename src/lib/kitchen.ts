@@ -71,10 +71,11 @@ export function cleanKitchenTitle(title: string) {
 export function kitchenDetails(
   text: string,
   parsed: { title: string; dueAt: Date | null; categoryTag: string | null },
-  opts: { timezone: string; now?: Date; leftoverDays?: number; leftovers?: boolean },
+  opts: { timezone: string; now?: Date; leftoverDays?: number; leftovers?: boolean; storage?: Storage },
 ) {
   const now = opts.now ?? new Date();
-  const storage = storageFrom(text, parsed.categoryTag) ?? "fridge";
+  // Typed words win ("frozen peas"); otherwise where the list keeps things (Pantry), else the fridge.
+  const storage = storageFrom(text, parsed.categoryTag) ?? opts.storage ?? "fridge";
   let expiresOn: string | null = parsed.dueAt ? localDate(parsed.dueAt, opts.timezone) : null;
   if (!expiresOn) {
     const days = defaultDays(text, storage, opts.leftoverDays, opts.leftovers);

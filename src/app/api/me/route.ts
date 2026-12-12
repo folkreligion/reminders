@@ -23,6 +23,8 @@ const PrefsPatch = z
       place: z.string().max(120).optional(),
     }),
     leftoverDays: z.number().int().min(1).max(30),
+    homeTiles: z.array(z.string().max(30)).max(30),
+    homeCards: z.array(z.string().max(30)).max(10),
   })
   .partial();
 

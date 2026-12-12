@@ -131,7 +131,27 @@ struct CategoryOrderView: View {
 
     var body: some View {
         List {
-            ForEach([false, true], id: \.self) { col in
+            Section("Home") {
+                ForEach(cards, id: \.self) { k in
+                    Label(k == "media" ? "Media" : k.capitalized, systemImage: k == "collections" ? "square.grid.2x2" : k == "media" ? "play.rectangle" : "list.bullet")
+                }
+                .onMove { from, to in
+                    var ids = cards
+                    ids.move(fromOffsets: from, toOffset: to)
+                    Task { await store.savePrefs(["homeCards": ids]) { $0.homeCards = ids } }
+                }
+            }
+            Section("Lists at the top") {
+                ForEach(tiles) { t in
+                    Label { Text(t.title) } icon: { Image(systemName: t.icon).foregroundStyle(t.color) }
+                }
+                .onMove { from, to in
+                    var ids = tiles.map(\.id)
+                    ids.move(fromOffsets: from, toOffset: to)
+                    Task { await store.savePrefs(["homeTiles": ids]) { $0.homeTiles = ids } }
+                }
+            }
+            ForEach([true, false], id: \.self) { col in
                 let top = store.categories.treeOrder(collections: col).filter { $0.depth == 0 }.map(\.category)
                 Section(col ? "Collections" : "Categories") {
                     ForEach(top) { c in
@@ -151,8 +171,11 @@ struct CategoryOrderView: View {
             }
         }
         .environment(\.editMode, .constant(.active))
-        .navigationTitle("Reorder")
+        .navigationTitle("Rearrange")
     }
+
+    private var tiles: [HomeView.Tile] { inOrder(HomeView.allTiles, store.prefs.homeTiles, id: \.id) }
+    private var cards: [String] { inOrder(["collections", "media", "categories"], store.prefs.homeCards, id: { $0 }) }
 
     private func move(_ list: [Category], _ from: IndexSet, _ to: Int) {
         var ids = list.map(\.id)

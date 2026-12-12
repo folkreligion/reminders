@@ -17,6 +17,7 @@ struct CategoryEditor: View {
     @State private var kind = "normal"
     @State private var confirmDelete = false
     @State private var saving = false
+    @State private var askSections = false
 
     private var existing: Category? { target.categoryId.flatMap { id in store.categories.first { $0.id == id } } }
     private var parent: Category? { target.parentId.flatMap { id in store.categories.first { $0.id == id } } }
@@ -86,9 +87,21 @@ struct CategoryEditor: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { Task { await save() } }
+                    Button("Save") {
+                        // A main category's new color: ask whether its sections follow.
+                        if let c = existing, c.parentId == nil, color != c.color,
+                           store.categories.sections(of: c.id).contains(where: { $0.color != color }) {
+                            askSections = true
+                        } else {
+                            Task { await save() }
+                        }
+                    }
                         .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || saving)
                 }
+            }
+            .confirmationDialog("Use this color for its sections too?", isPresented: $askSections, titleVisibility: .visible) {
+                Button("Sections too") { Task { await save(sectionsToo: true) } }
+                Button("Just \(existing?.name ?? "this one")") { Task { await save() } }
             }
             .confirmationDialog("Delete \(existing?.name ?? "")?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Delete", role: .destructive) {
@@ -107,7 +120,7 @@ struct CategoryEditor: View {
         }
     }
 
-    private func save() async {
+    private func save(sectionsToo: Bool = false) async {
         saving = true
         defer { saving = false }
         let trimmed = name.trimmingCharacters(in: .whitespaces)
@@ -125,6 +138,11 @@ struct CategoryEditor: View {
             if kind != c.kind { fields["kind"] = kind }
         }
         if let id, !fields.isEmpty { await store.updateCategory(id, fields) }
+        if sectionsToo, let id {
+            for s in store.categories.sections(of: id) where s.color != color {
+                await store.updateCategory(s.id, ["color": color])
+            }
+        }
         dismiss()
     }
 }
