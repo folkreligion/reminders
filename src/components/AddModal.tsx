@@ -3,7 +3,9 @@ import { useMemo, useRef, useState } from "react";
 import { format } from "date-fns";
 import { parseReminder } from "@/lib/parse";
 import type { CategoryDTO } from "@/lib/types";
-import type { Patch } from "./api";
+import { toPick, type MediaPick, type Patch } from "./api";
+import { KIND_NOUN, MediaSearch } from "./MediaPicker";
+import type { Kind, Suggestion } from "@/lib/lookup";
 import { ListMenu } from "./CategoryChooser";
 import { CameraIcon } from "./Icons";
 import { mediaKindOf } from "@/lib/lookup";
@@ -14,7 +16,14 @@ import { NUDGE_CHOICES, nudgeLabel } from "./WhenSection";
 
 /** Where a new reminder starts: its list, and anything that list implies. */
 export type AddTarget = { categoryId: string | null; focused?: boolean; alarm?: boolean; day?: string; text?: string };
-export type CreateFn = (text: string, categoryId: string | null, opts: { day?: string; patch?: Patch; creator?: string; parentId?: string }) => Promise<unknown>;
+export type CreateFn = (
+  text: string,
+  categoryId: string | null,
+  opts: { day?: string; patch?: Patch; creator?: string; parentId?: string; media?: MediaPick; exact?: boolean },
+) => Promise<unknown>;
+/** A pasted web link: looked up and filed like something shared from another app. */
+export type ShareFn = (url: string, categoryId: string | null) => Promise<unknown>;
+const isLink = (t: string) => /^https?:\/\/\S+$/i.test(t.trim());
 
 const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
@@ -30,12 +39,14 @@ export function AddModal({
   onClose,
   onCreate,
   onAddPhoto,
+  onShare,
 }: {
   target: AddTarget;
   categories: CategoryDTO[];
   onClose: () => void;
   onCreate: CreateFn;
   onAddPhoto: AddPhotoFn;
+  onShare?: ShareFn;
 }) {
   const allDayTime = useAllDayTime();
   const prefs = usePrefs();
@@ -53,8 +64,12 @@ export function AddModal({
   const [creator, setCreator] = useState("");
   const [photoStatus, setPhotoStatus] = useState("");
   // Books, movies, TV: a box for the author or director.
-  const mediaKind = mediaKindOf(categories.find((c) => c.id === categoryId));
-  const creatorLabel = mediaKind === "book" ? "Author" : mediaKind === "movie" ? "Director" : mediaKind === "show" ? "Created by" : null;
+  const mediaKind: Kind | null = mediaKindOf(categories.find((c) => c.id === categoryId));
+  const creatorLabel = mediaKind ? "x" : null;
+  // Media sections: search the title and pick the right match.
+  const [picked, setPicked] = useState<Suggestion | null>(null);
+  const [searched, setSearched] = useState(false);
+  const catKind = categories.find((c) => c.id === categoryId)?.kind;
   const familyOf = (() => {
     const c = categories.find((x) => x.id === target.categoryId);
     return c ? (c.parentId ?? c.id) : null;
@@ -118,6 +133,25 @@ export function AddModal({
     if (!text.trim() || busy) return;
     setBusy(true);
     setErr("");
+    // A pasted link: read the page and file it (a book, a movie, a product, a website…).
+    if (onShare && isLink(text) && catKind !== "recipes" && catKind !== "places") {
+      try {
+        await onShare(text.trim(), categoryId);
+        return onClose();
+      } catch (e) {
+        setErr((e as Error).message);
+        return setBusy(false);
+      }
+    }
+    if (mediaKind) {
+      try {
+        await onCreate(picked?.title ?? text.trim(), categoryId, picked ? { media: toPick(picked) } : { creator: creator.trim() || undefined, exact: searched });
+        return onClose();
+      } catch (e) {
+        setErr((e as Error).message);
+        return setBusy(false);
+      }
+    }
     const patch: Patch = {};
     if (manual) {
       patch.dueAt = manual.date ? fromInputs(manual.date, manual.allDay ? allDayTime : manual.time || allDayTime) : null;
@@ -144,7 +178,7 @@ export function AddModal({
 
   return (
     <Modal
-      title="New reminder"
+      title={mediaKind ? `New ${KIND_NOUN[mediaKind]}` : "New reminder"}
       onClose={onClose}
       actions={
         <button
@@ -152,11 +186,36 @@ export function AddModal({
           disabled={!text.trim() || busy}
           className="rounded-full bg-teal-600 px-4 py-1 text-sm font-semibold text-white disabled:opacity-40"
         >
-          {busy ? "Adding…" : "Add"}
+          {busy ? "Adding…" : mediaKind && picked ? "Add this one" : mediaKind && searched ? "Add as typed" : "Add"}
         </button>
       }
     >
       <form onSubmit={submit} className="space-y-3 p-4">
+        {mediaKind && (
+          <div className="flex items-center justify-between gap-2">
+            <ListMenu categories={categories} value={categoryId} onChange={setCategoryId} familyOf={familyOf} />
+            <PhotoButton busy={busy} onChange={pickPhoto} />
+          </div>
+        )}
+        {mediaKind && (
+          <MediaSearch
+            kind={mediaKind}
+            title={text}
+            creator={creator}
+            onTitle={(t) => {
+              setText(t);
+              setPicked(null);
+            }}
+            onCreator={setCreator}
+            picked={picked}
+            onPick={setPicked}
+            onSearched={() => setSearched(true)}
+            autoFocus
+          />
+        )}
+        {mediaKind && photoStatus && <p className="px-1 text-xs text-neutral-500" role="status">{photoStatus}</p>}
+        {mediaKind && err && <p className="text-sm text-red-600">{err}</p>}
+        {!mediaKind && (<>
         <div className="flex items-center gap-1.5 rounded-2xl border border-black/10 bg-white py-1 pl-3 pr-1.5 shadow-sm focus-within:border-teal-500 focus-within:ring-2 focus-within:ring-teal-500/20 dark:border-white/15 dark:bg-white/5">
           <input
             autoFocus
@@ -169,24 +228,11 @@ export function AddModal({
             className="min-w-0 flex-1 bg-transparent py-1.5 text-[17px] font-medium outline-none placeholder:font-normal placeholder:text-neutral-400 md:text-base"
           />
           <ListMenu categories={categories} value={categoryId} onChange={setCategoryId} familyOf={familyOf} />
-          <label
-            className={`shrink-0 cursor-pointer rounded-lg p-1.5 text-neutral-500 hover:bg-black/5 dark:hover:bg-white/10 ${busy ? "pointer-events-none opacity-30" : ""}`}
-            title="Add from a photo or screenshot"
-          >
-            <CameraIcon />
-            <span className="sr-only">Add from a photo or screenshot</span>
-            <input type="file" accept="image/*" multiple className="sr-only" onChange={pickPhoto} disabled={busy} />
-          </label>
+          <PhotoButton busy={busy} onChange={pickPhoto} />
         </div>
         {photoStatus && <p className="-mt-1 px-1 text-xs text-neutral-500" role="status">{photoStatus}</p>}
-        {creatorLabel && (
-          <input
-            value={creator}
-            onChange={(e) => setCreator(e.target.value)}
-            placeholder={`${creatorLabel} (optional)`}
-            aria-label={creatorLabel}
-            className={`${field} w-full`}
-          />
+        {isLink(text) && catKind !== "recipes" && catKind !== "places" && (
+          <p className="-mt-1 px-1 text-xs font-medium text-teal-700 dark:text-teal-400">🔗 A link: it’ll be read and filed (book, movie, album, something to buy, or a website).</p>
         )}
         {parsed?.dueAt && !manual && (
           <p className="-mt-1 px-1 text-xs font-medium text-teal-700 dark:text-teal-400">
@@ -254,9 +300,23 @@ export function AddModal({
           <Switch on={focused} onClick={() => setFocused(!focused)} title="★ Focus task" hint="Shows in Focus on the home page" />
         </div>
         {err && <p className="text-sm text-red-600">{err}</p>}
+        </>)}
         <button type="submit" className="hidden" />
       </form>
     </Modal>
+  );
+}
+
+function PhotoButton({ busy, onChange }: { busy: boolean; onChange: (e: React.ChangeEvent<HTMLInputElement>) => void }) {
+  return (
+    <label
+      className={`shrink-0 cursor-pointer rounded-lg p-1.5 text-neutral-500 hover:bg-black/5 dark:hover:bg-white/10 ${busy ? "pointer-events-none opacity-30" : ""}`}
+      title="Add from a photo or screenshot"
+    >
+      <CameraIcon />
+      <span className="sr-only">Add from a photo or screenshot</span>
+      <input type="file" accept="image/*" multiple className="sr-only" onChange={onChange} disabled={busy} />
+    </label>
   );
 }
 
@@ -288,7 +348,20 @@ function Switch({ on, onClick, title, hint }: { on: boolean; onClick: () => void
 }
 
 /** "+ Add" row at the bottom of a list; the slider button opens the full form. */
-export function InlineAdd({ target, onCreate, onMore, placeholder = "Add a reminder" }: { target: AddTarget; onCreate: CreateFn; onMore: (t: AddTarget) => void; placeholder?: string }) {
+export function InlineAdd({
+  target,
+  onCreate,
+  onMore,
+  placeholder = "Add a reminder",
+  mediaKind,
+}: {
+  target: AddTarget;
+  onCreate: CreateFn;
+  onMore: (t: AddTarget) => void;
+  placeholder?: string;
+  /** A Books / Movies / Music section: its own add button, which searches the title. */
+  mediaKind?: Kind | null;
+}) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
@@ -296,6 +369,17 @@ export function InlineAdd({ target, onCreate, onMore, placeholder = "Add a remin
   const patch: Patch = {};
   if (target.focused) patch.focused = true;
   if (target.alarm) patch.alarm = true;
+  if (mediaKind)
+    return (
+      <button
+        type="button"
+        onClick={() => onMore(target)}
+        className="flex w-full items-center gap-2 px-2 py-1 text-left text-sm text-neutral-400 opacity-80 transition hover:text-teal-600 hover:opacity-100"
+      >
+        <span className="grid h-[20px] w-[20px] shrink-0 place-items-center rounded-md border border-dashed border-neutral-300 leading-none dark:border-neutral-600">+</span>
+        Add a {KIND_NOUN[mediaKind]}…
+      </button>
+    );
   return (
     <form
       ref={form}

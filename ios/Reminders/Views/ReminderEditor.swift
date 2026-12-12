@@ -49,15 +49,21 @@ struct ReminderEditor: View {
 
     private func form(_ r: Binding<Reminder>) -> some View {
         Form {
-            Section {
-                TextField("Title", text: r.title, axis: .vertical)
-                    .font(.headline)
-                TextField("Notes", text: r.notes, axis: .vertical)
-                    .lineLimit(3...10)
+            let media = MediaHead(notes: r.wrappedValue.notes).flatMap { MediaKind(rawValue: $0.kind) } ?? store.mediaKind(r.wrappedValue.categoryId)
+            if let media {
+                // Cover, title, author, links once, and "Find the right match".
+                MediaEditSection(r: r, kind: media)
+            } else {
+                Section {
+                    TextField("Title", text: r.title, axis: .vertical)
+                        .font(.headline)
+                    TextField("Notes", text: r.notes, axis: .vertical)
+                        .lineLimit(3...10)
+                }
             }
 
             let links = WebLink.inNotes(r.wrappedValue.notes + "\n" + (r.wrappedValue.url ?? ""))
-            if !links.isEmpty {
+            if !links.isEmpty && media == nil {
                 Section("Links") {
                     ForEach(links) { l in
                         if let u = URL(string: l.url) {
@@ -75,7 +81,7 @@ struct ReminderEditor: View {
                 SpotSection(r: r)
             } else {
                 let isRecipe = store.isRecipes(r.wrappedValue.categoryId)
-                if isRecipe || !(original?.url ?? "").isEmpty {
+                if isRecipe || (!(original?.url ?? "").isEmpty && media == nil) {
                     Section(isRecipe ? "Recipe link" : "Website") {
                         TextField("Paste a link from any website", text: Binding(
                             get: { r.wrappedValue.url ?? "" },
@@ -259,6 +265,7 @@ struct ReminderEditor: View {
         if d.focused != o.focused { f["focused"] = d.focused }
         if d.categoryId != o.categoryId { f["categoryId"] = d.categoryId ?? NSNull() }
         if d.spot != o.spot { f["spot"] = d.spot?.json ?? NSNull() }
+        if d.cover != o.cover { f["cover"] = d.cover ?? NSNull() }
         if d.cuisine != o.cuisine { f["cuisine"] = d.cuisine ?? NSNull() }
         if d.url != o.url {
             // "example.com/pasta" works as a link too.

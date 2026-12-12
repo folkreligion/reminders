@@ -22,7 +22,7 @@ struct AboutView: View {
                         VStack(alignment: .leading, spacing: 6) {
                             Text(reminder.title).font(.system(.title3, design: .rounded, weight: .bold))
                             if let h = MediaHead(notes: reminder.notes) {
-                                Text([h.kind == "book" ? "Book" : h.kind == "movie" ? "Movie" : "TV show", h.creator, h.year.map(String.init)]
+                                Text([MediaKind(rawValue: h.kind)?.label ?? "Book", h.creator, h.year.map(String.init)]
                                     .compactMap { $0 }.joined(separator: " · "))
                                     .font(.subheadline).foregroundStyle(.secondary)
                             }
@@ -35,9 +35,20 @@ struct AboutView: View {
                         if let src = info?.source { Text("From \(src.label)").font(.caption).foregroundStyle(.secondary) }
                     } else {
                         Text("Couldn't find a description for this one.").foregroundStyle(.secondary)
+                        // Look it up yourself: the title and author on Google.
+                        if let u = URL(string: info?.search ?? googleSearch) {
+                            Link(destination: u) {
+                                Label("Search Google for it", systemImage: "magnifyingglass")
+                                    .font(.subheadline.weight(.semibold))
+                                    .padding(.horizontal, 14).padding(.vertical, 9)
+                                    .foregroundStyle(.white)
+                                    .background(Theme.tide, in: Capsule())
+                            }
+                        }
                     }
-                    if let links = info?.links, !links.isEmpty {
-                        FlowLinks(links: links)
+                    if let links = info?.links, !links.isEmpty || !(info?.summary ?? "").isEmpty {
+                        let google = (info?.summary ?? "").isEmpty ? [] : (info?.search).map { [WebLink(label: "Google", url: $0)] } ?? []
+                        FlowLinks(links: links + google)
                     }
                 }
                 .padding()
@@ -57,6 +68,16 @@ struct AboutView: View {
                 failed = true
             }
         }
+    }
+}
+
+extension AboutView {
+    /// Google search for its title and author, when the server didn't answer.
+    var googleSearch: String {
+        let h = MediaHead(notes: reminder.notes)
+        let q = ["\"\(reminder.title)\"", h?.creator, h?.kind == "music" ? "album" : h?.kind == "book" || h == nil ? "book" : h?.kind]
+            .compactMap { $0 }.joined(separator: " ")
+        return "https://www.google.com/search?q=" + (q.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")
     }
 }
 

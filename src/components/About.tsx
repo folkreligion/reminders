@@ -1,11 +1,11 @@
 "use client";
 import { useEffect, useState } from "react";
 import type { Link } from "@/lib/lookup";
-import { splitMediaNotes, KIND_LABEL } from "@/lib/lookup";
+import { googleFor, splitMediaNotes, KIND_LABEL } from "@/lib/lookup";
 import type { ReminderDTO } from "@/lib/types";
 import { Modal } from "./Modal";
 
-type AboutData = { title: string; summary: string; cover: string | null; source: Link | null; links: Link[] };
+type AboutData = { title: string; summary: string; cover: string | null; source: Link | null; links: Link[]; search: string | null };
 
 /** What a book, movie or show is about: cover, summary and its pages. */
 export function AboutModal({ r, onClose, onCover }: { r: ReminderDTO; onClose: () => void; onCover: (cover: string) => void }) {
@@ -43,7 +43,17 @@ export function AboutModal({ r, onClose, onCover }: { r: ReminderDTO; onClose: (
             {facts && <p className="text-sm font-medium text-neutral-500">{facts}</p>}
             {!data && !failed && <p className="mt-2 text-sm text-neutral-400">Looking it up…</p>}
             {(failed || (data && !data.summary)) && (
-              <p className="mt-2 text-sm text-neutral-500">Couldn’t find a description for this one.</p>
+              <div className="mt-2 space-y-2">
+                <p className="text-sm text-neutral-500">Couldn’t find a description for this one.</p>
+                <a
+                  href={data?.search ?? googleFor(r.title, head?.creator ?? null, head?.kind ?? "book")}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-block rounded-xl bg-teal-600 px-3 py-2 text-sm font-semibold text-white hover:bg-teal-700"
+                >
+                  Search Google for it ↗
+                </a>
+              </div>
             )}
             {data?.summary && (
               <p className="mt-2 max-h-[45vh] overflow-y-auto whitespace-pre-line text-[15px] leading-relaxed">{data.summary}</p>
@@ -53,7 +63,7 @@ export function AboutModal({ r, onClose, onCover }: { r: ReminderDTO; onClose: (
         </div>
         {!!data?.links.length && (
           <div className="flex flex-wrap gap-2">
-            {data.links.map((l) => (
+            {[...data.links, ...(data.summary && data.search ? [{ label: "Google", url: data.search }] : [])].map((l) => (
               <a
                 key={l.url}
                 href={l.url}

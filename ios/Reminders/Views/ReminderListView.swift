@@ -381,6 +381,30 @@ struct InlineAdd: View {
     }
 
     var body: some View {
+        if let kind = store.mediaKind(target.categoryId) {
+            // Books, Movies, Music…: its own add button, which searches the title.
+            Button {
+                router.adding = target
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 12, weight: .semibold))
+                        .frame(width: 22, height: 22)
+                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [3])).foregroundStyle(.tertiary))
+                    Text("Add a \(kind.noun)…").font(.subheadline)
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(.secondary)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .opacity(0.7)
+        } else {
+            plain
+        }
+    }
+
+    private var plain: some View {
         HStack(spacing: 12) {
             // Tapping + adds what's typed, or starts typing.
             Button {
@@ -434,18 +458,51 @@ struct ReminderRow: View {
     @Environment(\.openURL) private var openURL
     @State private var showingAbout = false
 
-    /// Books, movies and shows get a cover and an About button.
-    private var isMedia: Bool {
+    /// Books, movies, shows and music get a cover, About and their pages.
+    private var mediaKind: MediaKind? {
         let r = reminder
-        if MediaHead(notes: r.notes) != nil { return true }
-        guard let c = store.categories.first(where: { $0.id == r.categoryId }), c.kind == "media" else { return false }
-        return c.name.range(of: #"\b(books?|read|novels?|movies?|films?|tv|shows?|series)\b"#, options: [.regularExpression, .caseInsensitive]) != nil
+        if let h = MediaHead(notes: r.notes) { return MediaKind(rawValue: h.kind) }
+        return store.mediaKind(r.categoryId)
     }
 
     var body: some View {
         let r = reminder
         let hot = r.isTriggered
-        HStack(alignment: .top, spacing: 12) {
+        Group {
+            if let kind = mediaKind {
+                HStack(alignment: .center, spacing: 12) {
+                    Button {
+                        Task { await store.complete(r, !r.isDone) }
+                    } label: { CheckBox(done: r.isDone, tint: hot ? Theme.coral : Theme.tide) }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(r.isDone ? "Mark not done" : "Mark done")
+                    MediaRowBody(reminder: r, kind: kind,
+                                 category: showCategory && r.categoryId != nil ? store.categories.label(for: r.categoryId) : nil,
+                                 onAbout: { showingAbout = true })
+                    if hot {
+                        Text("Due").font(.caption2.weight(.bold)).foregroundStyle(.white)
+                            .padding(.horizontal, 7).padding(.vertical, 3)
+                            .background(Theme.coral, in: Capsule())
+                    }
+                }
+                .padding(.vertical, 4)
+            } else {
+                standard
+            }
+        }
+        .sheet(isPresented: $showingAbout) { AboutView(reminder: r) }
+        .listRowBackground(
+            HStack(spacing: 0) {
+                if hot { Theme.coral.frame(width: 4) }
+                Theme.card
+            }
+        )
+    }
+
+    private var standard: some View {
+        let r = reminder
+        let hot = r.isTriggered
+        return HStack(alignment: .top, spacing: 12) {
             Button {
                 Task { await store.complete(r, !r.isDone) }
             } label: { CheckBox(done: r.isDone, tint: hot ? Theme.coral : Theme.tide) }
@@ -456,13 +513,7 @@ struct ReminderRow: View {
                 let img = AsyncImage(url: u) { img in img.resizable().scaledToFill() } placeholder: { Color.secondary.opacity(0.15) }
                     .frame(width: 32, height: 48)
                     .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-                if isMedia {
-                    Button { showingAbout = true } label: { img }
-                        .buttonStyle(.borderless)
-                        .accessibilityLabel("About \(r.title)")
-                } else {
-                    img.accessibilityHidden(true)
-                }
+                img.accessibilityHidden(true)
             }
 
             VStack(alignment: .leading, spacing: 4) {
@@ -483,14 +534,6 @@ struct ReminderRow: View {
                 }
             }
             Spacer(minLength: 0)
-            if isMedia && !r.isDone {
-                Button("About") { showingAbout = true }
-                    .font(.caption.weight(.semibold))
-                    .padding(.horizontal, 8).padding(.vertical, 3)
-                    .background(Theme.tide.opacity(0.12), in: Capsule())
-                    .foregroundStyle(Theme.tide)
-                    .buttonStyle(.borderless)
-            }
             if hot {
                 Text("Due").font(.caption2.weight(.bold)).foregroundStyle(.white)
                     .padding(.horizontal, 7).padding(.vertical, 3)
@@ -498,13 +541,6 @@ struct ReminderRow: View {
             }
         }
         .padding(.vertical, compact ? 0 : 2)
-        .sheet(isPresented: $showingAbout) { AboutView(reminder: r) }
-        .listRowBackground(
-            HStack(spacing: 0) {
-                if hot { Theme.coral.frame(width: 4) }
-                Theme.card
-            }
-        )
     }
 
     private var meta: some View {

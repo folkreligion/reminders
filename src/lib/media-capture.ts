@@ -5,12 +5,13 @@
  */
 import { candidateLines, lookupScreenshot, matchNotes, type Link, type Suggestion } from "./lookup";
 
-export type MediaSection = "book" | "movie" | "show" | "buy" | "website";
+export type MediaSection = "book" | "movie" | "show" | "music" | "buy" | "website";
 
 export const SECTION_LABEL: Record<MediaSection, string> = {
   book: "Book",
   movie: "Movie",
   show: "TV show",
+  music: "Music",
   buy: "Thing to buy",
   website: "Website",
 };
@@ -20,6 +21,7 @@ const SECTION_NAME: Record<MediaSection, RegExp> = {
   book: /\b(books?|read|reading|novels?)\b/i,
   movie: /\b(movies?|films?|cinema)\b/i,
   show: /\b(tv|shows?|series|television)\b/i,
+  music: /\b(music|albums?|songs?|bands?|artists?|listen|hear|records?|vinyl)\b/i,
   buy: /\b(buy|shop|shopping|wish ?list|wants?|gifts?|purchase)\b/i,
   website: /\b(web|websites?|sites?|links?|articles?|check out)\b/i,
 };

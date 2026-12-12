@@ -2,6 +2,8 @@ import { z } from "zod";
 import { handler, HttpError, requireUser } from "@/lib/auth";
 import { photosByReminder } from "@/lib/photos";
 import { createFromText, listReminders, toDTO } from "@/lib/reminders";
+import { completeMedia, matchNotes } from "@/lib/lookup";
+import { MediaPick } from "@/lib/media-pick";
 
 export const dynamic = "force-dynamic";
 
@@ -29,20 +31,37 @@ const Body = z.object({
   parentId: z.string().uuid().nullable().optional(),
   // A matched book's cover or movie's poster.
   cover: z.string().url().max(2000).nullable().optional(),
+  // A book/movie/show/album picked from the title search.
+  media: MediaPick.optional(),
+  // Add the title as typed: don't look it up.
+  exact: z.boolean().optional(),
 });
 
 export const POST = handler(async (req: Request) => {
   const u = await requireUser();
   const parsed = Body.safeParse(await req.json().catch(() => null));
   if (!parsed.success || (!parsed.data.text && !parsed.data.title)) throw new HttpError(400, "Type something to remind you about");
-  const r = await createFromText(u, parsed.data.text, {
+  let { notes, cover, title } = parsed.data;
+  let url: string | undefined;
+  const m = parsed.data.media;
+  if (m) {
+    // Its Wikipedia, IMDb and Spotify pages too (a slow source doesn't hold it up).
+    const done = (await Promise.race([completeMedia(m).catch(() => null), new Promise<null>((ok) => setTimeout(() => ok(null), 5000))])) ?? { ...m };
+    title = m.title;
+    notes = [matchNotes(done), notes].filter(Boolean).join("\n\n");
+    cover = done.cover ?? cover;
+    url = done.links[0]?.url;
+  }
+  const r = await createFromText(u, m ? "" : parsed.data.text, {
     categoryId: parsed.data.categoryId ?? null,
-    notes: parsed.data.notes,
-    title: parsed.data.title,
+    notes,
+    title,
     creator: parsed.data.creator,
     day: parsed.data.day,
     parentId: parsed.data.parentId,
-    cover: parsed.data.cover,
+    cover,
+    url,
+    exact: parsed.data.exact,
   }).catch((e: Error) => {
     if (["Unknown category", "Unknown reminder", "Nothing to add"].includes(e.message)) throw new HttpError(400, e.message);
     throw e;

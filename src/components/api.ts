@@ -1,6 +1,7 @@
 "use client";
 import type { CategoryDTO, Place, ReminderDTO, Spot } from "@/lib/types";
 import type { Recurrence } from "@/lib/recurrence";
+import type { Kind, Link, Suggestion } from "@/lib/lookup";
 
 async function req<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
@@ -46,7 +47,11 @@ export type Patch = Partial<{
 export const api = {
   reminders: () => req<ReminderDTO[]>("/api/reminders"),
   categories: () => req<CategoryDTO[]>("/api/categories"),
-  add: (text: string, categoryId: string | null, extra: { title?: string; notes?: string; creator?: string; day?: string; parentId?: string; cover?: string } = {}) =>
+  add: (
+    text: string,
+    categoryId: string | null,
+    extra: { title?: string; notes?: string; creator?: string; day?: string; parentId?: string; cover?: string; media?: MediaPick; exact?: boolean } = {},
+  ) =>
     req<ReminderDTO>("/api/reminders", { method: "POST", body: JSON.stringify({ text, categoryId, ...extra }) }),
   update: (id: string, patch: Patch) =>
     req<{ reminder: ReminderDTO; spawned: ReminderDTO | null }>(`/api/reminders/${id}`, {
@@ -61,4 +66,17 @@ export const api = {
   reorder: (kind: "reminders" | "categories", ids: string[]) =>
     req("/api/reorder", { method: "POST", body: JSON.stringify({ kind, ids }) }),
   removeCategory: (id: string) => req(`/api/categories/${id}`, { method: "DELETE" }),
+  /** A shared or pasted web link: looked up and filed (book, movie, album, product, website). */
+  share: (url: string, text: string, categoryId: string | null) =>
+    req<{ reminder: ReminderDTO; where: string; detail: string | null; links: Link[] }>("/api/reminders/share", {
+      method: "POST",
+      body: JSON.stringify({ url, text, categoryId }),
+    }),
+  searchMedia: (q: string, kind: Kind, creator: string) =>
+    req<{ results: Suggestion[] }>(`/api/media/search?${new URLSearchParams({ q, kind, creator })}`),
+  completeMedia: (media: MediaPick) => req<{ media: Suggestion; notes: string }>("/api/media/complete", { method: "POST", body: JSON.stringify({ media }) }),
 };
+
+/** A match picked from the title search. */
+export type MediaPick = Pick<Suggestion, "title" | "creator" | "year" | "kind" | "cover" | "links">;
+export const toPick = (s: Suggestion): MediaPick => ({ title: s.title, creator: s.creator, year: s.year, kind: s.kind, cover: s.cover, links: s.links });

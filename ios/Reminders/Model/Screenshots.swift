@@ -32,7 +32,8 @@ struct WebLink: Codable, Hashable, Sendable, Identifiable {
             let named = siteName(u)
             out.append(WebLink(label: kind == "recipes" ? "Recipe" : named.contains(".") ? "Website" : named, url: u))
         }
-        for l in inNotes(notes) where !out.contains(where: { $0.url == l.url }) && !isSearch(l.url) { out.append(l) }
+        // Each link once: the same page, or a second page on the same site, isn't shown again.
+        for l in inNotes(notes) where !out.contains(where: { $0.url == l.url || $0.label == l.label }) && !isSearch(l.url) { out.append(l) }
         return Array(out.prefix(6))
     }
 
@@ -49,6 +50,9 @@ struct WebLink: Codable, Hashable, Sendable, Identifiable {
         if host.hasSuffix("imdb.com") { return "IMDb" }
         if host == "books.google.com" || host == "play.google.com" { return "Google Books" }
         if host.hasSuffix("openlibrary.org") { return "Open Library" }
+        if host == "open.spotify.com" { return "Spotify" }
+        if host == "music.apple.com" { return "Apple Music" }
+        if host == "tv.apple.com" { return "Apple TV" }
         return host
     }
 }
@@ -126,6 +130,7 @@ struct MediaHead {
         case "Book": kind = "book"
         case "Movie": kind = "movie"
         case "TV show": kind = "show"
+        case "Music": kind = "music"
         default: return nil
         }
         parts.removeFirst()
@@ -135,7 +140,11 @@ struct MediaHead {
 
     /// Books show their author, movies and shows their year.
     var rowLine: String? {
-        kind == "book" ? creator.map { "by \($0)" } : year.map(String.init)
+        switch kind {
+        case "book": return creator.map { "by \($0)" }
+        case "music": return [creator, year.map(String.init)].compactMap { $0 }.joined(separator: " · ")
+        default: return year.map(String.init)
+        }
     }
 }
 
@@ -146,4 +155,6 @@ struct AboutInfo: Decodable {
     var cover: String?
     var source: WebLink?
     var links: [WebLink]
+    /// A Google search for it, for when nothing describes it.
+    var search: String?
 }

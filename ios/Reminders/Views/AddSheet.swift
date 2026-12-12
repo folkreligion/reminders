@@ -22,6 +22,9 @@ struct AddSheet: View {
     @State private var place: Place?
     @State private var busy = false
     @State private var photo: PhotosPickerItem?
+    /// Books, Movies, Music…: the match picked from the title search.
+    @State private var picked: MediaMatch?
+    @State private var searched = false
     @FocusState private var typing: Bool
 
     /// The list the sheet was opened from, and its sections, come first in the menu.
@@ -35,6 +38,63 @@ struct AddSheet: View {
 
     var body: some View {
         NavigationStack {
+            Group {
+                if let media = MediaKind(category) {
+                    Form {
+                        MediaAddForm(kind: media, categoryId: $categoryId, familyOf: familyOf, title: $text, creator: $creator,
+                                     picked: $picked, searched: $searched) { item in addFromPhoto(item) }
+                    }
+                } else {
+                    reminderForm
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(Theme.page.ignoresSafeArea())
+            .navigationTitle(MediaKind(category).map { "New \($0.noun)" } ?? "New reminder")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(MediaKind(category) == nil ? "Add" : picked != nil ? "Add this one" : searched ? "Add as typed" : "Add") {
+                        Task { await add() }
+                    }
+                    .bold()
+                    .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty || busy)
+                }
+            }
+            .onAppear {
+                // "Nudge new reminders automatically" (Settings) starts it on; you can still switch it off.
+                nudgeMinutes = store.prefs.nudgeMinutes ?? 60
+                nudge = store.prefs.autoNudge ?? false
+                categoryId = target.categoryId
+                focusTask = target.focused
+                text = target.text
+                if let day = target.day {
+                    hasDate = true
+                    allDay = true
+                    due = atAllDayTime(day)
+                }
+                detectDate(text)
+                typing = true
+            }
+        }
+        .presentationDetents([.large])
+    }
+
+    private func addFromPhoto(_ item: PhotosPickerItem) {
+        let typed = MediaKind(category) == nil ? text : ""
+        let c = categoryId
+        dismiss()
+        Task {
+            guard let data = try? await item.loadTransferable(type: Data.self), let img = UIImage(data: data) else {
+                store.toast = "Couldn't open that photo"
+                return
+            }
+            await store.addPhoto(img, text: typed, categoryId: c)
+        }
+    }
+
+    private var reminderForm: some View {
             Form {
                 Section {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -54,22 +114,12 @@ struct AddSheet: View {
                     .onChange(of: photo) { _, item in
                         guard let item else { return }
                         photo = nil
-                        let typed = text
-                        let c = categoryId
-                        dismiss()
-                        Task {
-                            guard let data = try? await item.loadTransferable(type: Data.self), let img = UIImage(data: data) else {
-                                store.toast = "Couldn't open that photo"
-                                return
-                            }
-                            await store.addPhoto(img, text: typed, categoryId: c)
-                        }
-                    }
-                    if let media = MediaKind(category) {
-                        TextField(media.creatorLabel, text: $creator).textInputAutocapitalization(.words)
+                        addFromPhoto(item)
                     }
                 } footer: {
-                    Text("Type when, like “tomorrow 3pm” or “every Monday”: the date below fills in by itself.")
+                    Text(isLink(text)
+                         ? "A link: the page is read and filed (a book, movie or album gets its cover and links; a product goes to Things to buy; anything else to Websites)."
+                         : "Type when, like “tomorrow 3pm” or “every Monday”: the date below fills in by itself.")
                 }
 
                 Section("When") {
@@ -129,35 +179,6 @@ struct AddSheet: View {
                     Toggle(isOn: $focusTask) { Label("Focus task", systemImage: "star.fill") }.tint(Theme.amber)
                 }
             }
-            .scrollContentBackground(.hidden)
-            .background(Theme.page.ignoresSafeArea())
-            .navigationTitle("New reminder")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Add") { Task { await add() } }
-                        .bold()
-                        .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty || busy)
-                }
-            }
-            .onAppear {
-                // "Nudge new reminders automatically" (Settings) starts it on; you can still switch it off.
-                nudgeMinutes = store.prefs.nudgeMinutes ?? 60
-                nudge = store.prefs.autoNudge ?? false
-                categoryId = target.categoryId
-                focusTask = target.focused
-                text = target.text
-                if let day = target.day {
-                    hasDate = true
-                    allDay = true
-                    due = atAllDayTime(day)
-                }
-                detectDate(text)
-                typing = true
-            }
-        }
-        .presentationDetents([.large])
     }
 
     /// `day` with the time of day from `time`.
@@ -184,6 +205,23 @@ struct AddSheet: View {
         guard !t.isEmpty, !busy else { return }
         busy = true
         defer { busy = false }
+        // A pasted link: read the page and file it.
+        let kind = category?.kind
+        if isLink(t) && kind != "recipes" && !store.isPlaces(categoryId) {
+            dismiss()
+            await store.addLink(t, categoryId: categoryId)
+            return
+        }
+        if MediaKind(category) != nil {
+            let c = creator.trimmingCharacters(in: .whitespaces)
+            let added: Reminder?
+            if let p = picked { added = await store.addMedia(p, categoryId: categoryId) }
+            // Searched, and none was right: as typed. Not searched: the server looks it up.
+            else if searched { added = await store.addMediaAsTyped(t, creator: c, categoryId: categoryId) }
+            else { added = await store.add(t, categoryId: categoryId, creator: c) }
+            if added != nil { dismiss() }
+            return
+        }
         // The server reads dates from the text; a date you picked yourself wins.
         guard let r = await store.add(t, categoryId: categoryId, creator: creator, focused: focusTask,
                                       day: !dateTouched && hasDate && allDay ? due : nil) else { return }

@@ -21,6 +21,9 @@ targets:
     scheme: {}
     sources:
       - path: Reminders
+    dependencies:
+      # Share → Anchor from Safari, Photos and other apps.
+      - target: AnchorShare
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.folkreligion.anchor
@@ -48,3 +51,31 @@ targets:
         NSAlarmKitUsageDescription: Reminders you mark as alarms ring like the Clock app, even on silent.
         # Only standard HTTPS: no export-compliance paperwork on each upload.
         ITSAppUsesNonExemptEncryption: false
+
+  # The Share button's "Anchor": send a web page, photos or text to the app.
+  AnchorShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: ShareExtension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.folkreligion.anchor.share
+        PRODUCT_NAME: AnchorShare
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_ENTITLEMENTS: ShareExtension/ShareExtension.entitlements
+    info:
+      path: ShareExtension/Info.plist
+      properties:
+        CFBundleDisplayName: Anchor
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+              NSExtensionActivationSupportsWebPageWithMaxCount: 1
+              NSExtensionActivationSupportsImageWithMaxCount: 5
+              NSExtensionActivationSupportsText: true

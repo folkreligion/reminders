@@ -67,6 +67,7 @@ struct RootView: View {
             }
         }
         .task {
+            API.shareSignIn()
             if store.signedIn {
                 await Notifications.shared.requestPermission()
                 await store.load()

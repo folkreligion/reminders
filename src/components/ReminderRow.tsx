@@ -18,7 +18,9 @@ import { isStepTitle } from "@/lib/recipe";
 import { STORAGE_ICON, STORAGE_LABEL } from "@/lib/kitchen";
 import { catLabel, treeOrder } from "@/lib/category-tree";
 import { hasActiveTimer, SnoozeMenu, TimerBadge } from "./snooze";
-import { mediaKindOf, joinMediaNotes, notesPreview, rowLinks, refreshSearchLinks, splitByAuthor, splitMediaNotes } from "@/lib/lookup";
+import { CREATOR_LABEL, mediaKindOf, joinMediaNotes, notesPreview, rowLinks, refreshSearchLinks, splitByAuthor, splitMediaNotes, type Kind, type Suggestion } from "@/lib/lookup";
+import { CoverSlot, MediaSearch } from "./MediaPicker";
+import { api, toPick } from "./api";
 
 type Props = {
   r: ReminderDTO;
@@ -65,7 +67,8 @@ export function ReminderRow(props: Props) {
   const overdue = !done && isOverdue(r.dueAt, r.allDay);
   // Books, movies and shows: a cover and an About button.
   const mediaHead = splitMediaNotes(r.notes).head;
-  const isMedia = !!mediaHead || !!mediaKindOf(cat) || (!!r.cover && cat?.kind !== "recipes" && !!r.notes.match(/^(Book|Movie|TV show)/));
+  const mediaKind: Kind | null = mediaHead?.kind ?? mediaKindOf(cat);
+  const isMedia = !!mediaKind;
   // Offer snooze once something is due, about to be due, or counting down.
   const canSnooze =
     !done && !!r.dueAt && (overdue || hasActiveTimer(r) || (!r.allDay && +new Date(r.dueAt) - Date.now() < 60 * 60_000));
@@ -113,7 +116,7 @@ export function ReminderRow(props: Props) {
         className={`relative rounded-xl bg-white dark:bg-[#13233a] ${dx ? "" : "transition-transform"}`}
       >
         {overdue && <span className="absolute inset-y-1.5 left-0 w-1 rounded-full bg-[#e4572e]" aria-hidden />}
-        <div className={`group flex items-start gap-3 px-2.5 ${props.compact ? "py-1" : "py-2"}`}>
+        <div className={`group flex gap-3 px-2.5 ${isMedia ? "items-center py-2" : props.compact ? "items-start py-1" : "items-start py-2"}`}>
           {props.handle && <span className="-ml-2 -mr-2 mt-0.5">{props.handle}</span>}
           <button
             onClick={() => onPatch({ completed: !done })}
@@ -128,13 +131,16 @@ export function ReminderRow(props: Props) {
               </svg>
             )}
           </button>
-          {r.cover && (
-            <button onClick={() => (isMedia ? setAbout(true) : onOpen(!open))} aria-label={isMedia ? `About ${r.title}` : r.title} className="shrink-0">
+          {isMedia && (
+            <MediaBody r={r} kind={mediaKind!} done={done} overdue={overdue} catName={showCategory && cat ? catLabel(cat, categories) : ""} onOpen={() => onOpen(!open)} onAbout={() => setAbout(true)} />
+          )}
+          {!isMedia && r.cover && (
+            <button onClick={() => onOpen(!open)} aria-label={isMedia ? `About ${r.title}` : r.title} className="shrink-0">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={r.cover} alt="" loading="lazy" className="h-12 w-8 rounded object-cover shadow-sm ring-1 ring-black/10 dark:ring-white/10" />
             </button>
           )}
-          <button className="min-w-0 flex-1 text-left" onClick={() => onOpen(!open)}>
+          {!isMedia && <button className="min-w-0 flex-1 text-left" onClick={() => onOpen(!open)}>
             <div className={`${props.compact ? "text-sm" : "text-[15px]"} leading-snug ${done ? "text-neutral-400 line-through" : ""}`}>
               {r.title}
               {overdue && <span className="ml-2 rounded-full bg-[#e4572e] px-1.5 py-px align-middle text-[10px] font-bold uppercase tracking-wide text-white">Due</span>}
@@ -145,15 +151,7 @@ export function ReminderRow(props: Props) {
                 ☑ {stepsDone}/{steps.length} steps
               </div>
             )}
-          </button>
-          {isMedia && !done && (
-            <button
-              onClick={() => setAbout(true)}
-              className="mt-0.5 shrink-0 rounded-full bg-teal-50 px-2 py-0.5 text-xs font-semibold text-teal-700 hover:bg-teal-100 dark:bg-teal-950 dark:text-teal-300"
-            >
-              About
-            </button>
-          )}
+          </button>}
           {about && <AboutModal r={r} onClose={() => setAbout(false)} onCover={(cover) => !r.cover && onPatch({ cover })} />}
           {!!r.photos?.length && !open && !r.cover && (
             <button onClick={() => onOpen(true)} aria-label="Show photos">
@@ -234,6 +232,60 @@ export function ReminderRow(props: Props) {
   );
 }
 
+/**
+ * A book, movie, show or album: the same three lines every time (title; author
+ * or year; About and its pages), beside its cover or the space kept for one.
+ */
+function MediaBody({ r, kind, done, overdue, catName, onOpen, onAbout }: {
+  r: ReminderDTO;
+  kind: Kind;
+  done: boolean;
+  overdue: boolean;
+  catName: string;
+  onOpen: () => void;
+  onAbout: () => void;
+}) {
+  const head = splitMediaNotes(r.notes).head;
+  const by =
+    kind === "book" ? (head?.creator ? `by ${head.creator}` : "")
+    : kind === "music" ? [head?.creator, head?.year].filter(Boolean).join(" · ")
+    : head?.year ? String(head.year) : "";
+  const line = [by, catName].filter(Boolean).join(" · ");
+  const links = rowLinks(r).slice(0, 3);
+  const chip = "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold leading-none";
+  return (
+    <div className="flex min-w-0 flex-1 items-center gap-3">
+      <button onClick={onAbout} aria-label={`About ${r.title}`} className="shrink-0">
+        <CoverSlot src={r.cover} kind={kind} />
+      </button>
+      <div className="min-w-0 flex-1">
+        <button className="block w-full text-left" onClick={onOpen}>
+          <span className={`block truncate text-[15px] font-medium leading-snug ${done ? "text-neutral-400 line-through" : ""}`}>
+            {r.title}
+            {overdue && <span className="ml-2 rounded-full bg-[#e4572e] px-1.5 py-px align-middle text-[10px] font-bold uppercase tracking-wide text-white">Due</span>}
+          </span>
+          <span className="block h-4 truncate text-xs leading-4 text-neutral-500">{line || (kind === "book" ? "Author unknown" : "")}</span>
+        </button>
+        <div className="mt-1 flex h-[22px] flex-wrap items-center gap-1.5 overflow-hidden">
+          <button onClick={onAbout} className={`${chip} bg-teal-600 py-1 text-white hover:bg-teal-700`}>About</button>
+          {links.map((l) => (
+            <a
+              key={l.url}
+              href={l.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={`${chip} bg-teal-50 py-1 text-teal-700 hover:bg-teal-100 dark:bg-teal-950 dark:text-teal-300`}
+              title={l.url}
+            >
+              {l.label}
+            </a>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /** Books show their author, movies and shows their year; null when it isn't one. */
 function mediaLine(notes: string): string | null {
   const head = splitMediaNotes(notes).head;
@@ -310,6 +362,58 @@ function Meta({ r, kind, cat, catName, overdue }: { r: ReminderDTO; kind?: strin
   );
 }
 
+/** The cover, and "Find the right match": search the title again and pick. */
+function MatchBlock({ r, kind, creator, rest, onPatch }: { r: ReminderDTO; kind: Kind; creator: string; rest: string; onPatch: (p: Patch) => void }) {
+  const [searching, setSearching] = useState(false);
+  const [title, setTitle] = useState(r.title);
+  const [who, setWho] = useState(creator);
+  const [picked, setPicked] = useState<Suggestion | null>(null);
+  const [busy, setBusy] = useState(false);
+  const use = async () => {
+    if (!picked) return;
+    setBusy(true);
+    try {
+      const done = await api.completeMedia(toPick(picked));
+      onPatch({
+        title: done.media.title,
+        notes: rest.trim() ? `${done.notes}\n\n${rest.trim()}` : done.notes,
+        cover: done.media.cover,
+        url: done.media.links[0]?.url ?? null,
+      });
+      setSearching(false);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="space-y-2">
+      <div className="flex items-end gap-3">
+        <CoverSlot src={r.cover} kind={kind} size="lg" />
+        <button
+          type="button"
+          onClick={() => setSearching((v) => !v)}
+          className="rounded-full bg-black/5 px-3 py-1.5 text-sm font-medium hover:bg-black/10 dark:bg-white/10"
+        >
+          {searching ? "Cancel" : "🔎 Find the right match"}
+        </button>
+      </div>
+      {searching && (
+        <div className="space-y-2 rounded-2xl bg-neutral-50 p-2 dark:bg-white/5">
+          <MediaSearch kind={kind} title={title} creator={who} onTitle={setTitle} onCreator={setWho} picked={picked} onPick={setPicked} autoFocus />
+          <button
+            type="button"
+            onClick={use}
+            disabled={!picked || busy}
+            className="w-full rounded-xl bg-teal-600 py-2 text-sm font-semibold text-white disabled:opacity-40"
+          >
+            {busy ? "Saving…" : "Use this match"}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** "in 12 min" for timed reminders due within the hour. */
 function soonLabel(r: ReminderDTO): string | null {
   if (!r.dueAt || r.allDay || r.completedAt) return null;
@@ -317,7 +421,6 @@ function soonLabel(r: ReminderDTO): string | null {
   return min > 0 && min <= 60 ? `in ${min} min` : null;
 }
 
-const CREATOR_LABEL = { book: "Author", movie: "Director", show: "Created by" } as const;
 
 
 function Editor(props: Props) {
@@ -376,6 +479,7 @@ function Editor(props: Props) {
 
   return (
     <div className="space-y-3 p-4">
+      {mediaKind && <MatchBlock r={r} kind={mediaKind} creator={creator} rest={notes} onPatch={onPatch} />}
       {mediaKind && <span className="-mb-1.5 block px-1 text-xs font-medium text-neutral-500">Title</span>}
       <input
         value={title}

@@ -31,8 +31,12 @@ struct API: Sendable {
         set {
             cachedToken = newValue
             if let newValue { Keychain.write("session", newValue) } else { Keychain.delete("session") }
+            Keychain.share(newValue)
         }
     }
+
+    /// Lets Share → Anchor (the extension) use this sign-in too; run at launch for older sign-ins.
+    static func shareSignIn() { Keychain.share(token) }
 
     static let decoder: JSONDecoder = {
         let d = JSONDecoder()
@@ -61,7 +65,7 @@ struct API: Sendable {
     /// Sends a request; `body` is any JSON-able value (dictionaries may hold NSNull to clear a field).
     @discardableResult
     static func send(_ path: String, method: String = "GET", body: Any? = nil) async throws -> Data {
-        var req = URLRequest(url: baseURL.appending(path: path))
+        var req = URLRequest(url: url(path))
         req.httpMethod = method
         req.setValue("ios", forHTTPHeaderField: "x-client")
         let sentToken = token != nil
@@ -85,6 +89,15 @@ struct API: Sendable {
             throw Failure.server(msg ?? "Something went wrong (\(status))")
         }
         return data
+    }
+
+    /// The server address for a path, which may carry a query ("/api/x?q=…", already encoded).
+    static func url(_ path: String) -> URL {
+        let parts = path.split(separator: "?", maxSplits: 1).map(String.init)
+        let u = baseURL.appending(path: parts[0])
+        guard parts.count == 2, var c = URLComponents(url: u, resolvingAgainstBaseURL: false) else { return u }
+        c.percentEncodedQuery = parts[1]
+        return c.url ?? u
     }
 
     static func get<T: Decodable>(_ type: T.Type, _ path: String, method: String = "GET", body: Any? = nil) async throws -> T {
@@ -120,6 +133,23 @@ enum Keychain {
         var out: AnyObject?
         guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let data = out as? Data else { return nil }
         return String(data: data, encoding: .utf8)
+    }
+
+    /// A copy of the sign-in in the Keychain group the Share extension can read.
+    static let sharedGroup = "PL398459K4.com.folkreligion.anchor.shared"
+    static func share(_ token: String?) {
+        let q: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "reminders.shared",
+            kSecAttrAccount as String: "session",
+            kSecAttrAccessGroup as String: sharedGroup,
+        ]
+        SecItemDelete(q as CFDictionary)
+        guard let token else { return }
+        var add = q
+        add[kSecValueData as String] = Data(token.utf8)
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        SecItemAdd(add as CFDictionary, nil)
     }
 
     static func delete(_ key: String) {

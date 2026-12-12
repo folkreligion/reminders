@@ -6,7 +6,7 @@
 // Runs in the browser as well as on the server. Wikipedia rate-limits shared
 // server IPs, so the app does lookups from your own device when it can.
 
-export type Kind = "book" | "movie" | "show";
+export type Kind = "book" | "movie" | "show" | "music";
 
 export type Suggestion = {
   title: string;
@@ -21,7 +21,7 @@ export type Suggestion = {
 
 export type Link = { label: string; url: string };
 
-const LINK_ORDER = ["Google Books", "IMDb", "Wikipedia", "Open Library", "Goodreads"];
+const LINK_ORDER = ["Google Books", "IMDb", "Spotify", "Apple Music", "Wikipedia", "Apple TV", "Open Library", "Goodreads"];
 
 /** A label for a link in notes, from its address. */
 export function linkLabel(url: string) {
@@ -33,6 +33,10 @@ export function linkLabel(url: string) {
     if (host.endsWith("openlibrary.org")) return "Open Library";
     if (host.endsWith("imdb.com")) return "IMDb";
     if (host.endsWith("letterboxd.com")) return "Letterboxd";
+    if (host === "open.spotify.com" || host === "spotify.com") return "Spotify";
+    if (host === "music.apple.com") return "Apple Music";
+    if (host === "tv.apple.com") return "Apple TV";
+    if (host === "books.apple.com") return "Apple Books";
     return host;
   } catch {
     return "Link";
@@ -113,6 +117,7 @@ export function kindFromDescription(d: string): Kind | null {
   if (/\b(television|tv|web|streaming|animated|anime)\s+(series|show|miniseries)\b|\bminiseries\b|\bsitcom\b|\banime\b/i.test(d)) return "show";
   if (/\b(film|movie|documentary)\b/i.test(d) && !/\bfilm(maker|making)\b|\bcomposer\b|\bactor\b|\bactress\b|\bdirector\b(?! of)/i.test(d)) return "movie";
   if (/\b(novel|novella|book|memoir|non-?fiction|short story collection|graphic novel|manga|poetry collection)\b/i.test(d)) return "book";
+  if (/\b(album|EP|mixtape|soundtrack album|band|musical (group|duo)|duo|trio|singer|rapper|musician|songwriter|DJ)\b/i.test(d)) return "music";
   return null;
 }
 
@@ -217,8 +222,70 @@ async function searchWikipedia(f: Fetch, q: string): Promise<Found[]> {
   return out;
 }
 
+// Apple's iTunes catalog: album covers, movie posters and show artwork, with
+// the director or artist, the year and (for movies and shows) a description.
+const ITUNES: Record<Exclude<Kind, "book">, { media: string; entity: string }[]> = {
+  music: [{ media: "music", entity: "album" }, { media: "music", entity: "musicArtist" }],
+  movie: [{ media: "movie", entity: "movie" }],
+  show: [{ media: "tvShow", entity: "tvSeason" }],
+};
+type ItunesItem = {
+  wrapperType?: string;
+  kind?: string;
+  artistType?: string;
+  trackName?: string;
+  collectionName?: string;
+  artistName?: string;
+  releaseDate?: string;
+  artworkUrl100?: string;
+  trackViewUrl?: string;
+  collectionViewUrl?: string;
+  artistLinkUrl?: string;
+  artistViewUrl?: string;
+  longDescription?: string;
+};
+/** A bigger version of iTunes artwork (it serves any size from the same address). */
+export const bigArtwork = (u: string | undefined) => (u ? https(u.replace(/\/\d+x\d+(bb)?\.(jpg|png)$/, "/600x600bb.$2")) : null);
+
+async function searchItunes(f: Fetch, q: string, kind: Kind): Promise<(Found & { summary?: string })[]> {
+  if (kind === "book") return [];
+  const out: (Found & { summary?: string })[] = [];
+  for (const { media, entity } of ITUNES[kind]) {
+    const data = (await getJson(
+      f,
+      `https://itunes.apple.com/search?country=us&limit=6&media=${media}&entity=${entity}&term=${encodeURIComponent(q)}`,
+      4000,
+    )) as { results?: ItunesItem[] } | null;
+    for (const it of data?.results ?? []) {
+      const year = Number(it.releaseDate?.slice(0, 4)) || null;
+      if (entity === "musicArtist") {
+        const link = it.artistLinkUrl ?? it.artistViewUrl;
+        if (it.artistName) out.push({ title: it.artistName, creator: null, year: null, kind, links: link ? [{ label: "Apple Music", url: https(link)! }] : [], cover: null, boost: 0.1 });
+        continue;
+      }
+      // "Severance, Season 1" → "Severance"
+      const title = (entity === "tvSeason" ? it.collectionName?.replace(/,\s*Season \d+.*$/i, "") : it.trackName ?? it.collectionName) ?? "";
+      if (!title) continue;
+      const link = it.trackViewUrl ?? it.collectionViewUrl;
+      out.push({
+        title,
+        creator: entity === "tvSeason" ? null : it.artistName ?? null,
+        year,
+        kind,
+        links: link ? [{ label: kind === "music" ? "Apple Music" : "Apple TV", url: https(link.split("?")[0])! }] : [],
+        cover: bigArtwork(it.artworkUrl100),
+        boost: 0.15,
+        summary: it.longDescription,
+      });
+    }
+  }
+  return out;
+}
+
 const wikiUrl = (title: string) => `https://en.wikipedia.org/wiki/${encodeURIComponent(title.replace(/ /g, "_"))}`;
-const KIND_WORD: Record<Kind, string> = { book: "novel", movie: "film", show: "TV series" };
+const KIND_WORD: Record<Kind, string> = { book: "novel", movie: "film", show: "TV series", music: "album" };
+/** Books with books, music with music, movies with shows (a film is sometimes listed as a series). */
+const family = (k: Kind) => (k === "movie" || k === "show" ? "screen" : k);
 const surnameOf = (c: string | null) => (c ? tokens(c).at(-1) ?? null : null);
 
 /**
@@ -241,7 +308,8 @@ export async function lookupScreenshot(text: string, f: Fetch = fetch): Promise<
   // (The screenshot's own lines, not the joined-up guesses.)
   const lines = cands.filter((c) => !cands.some((d) => d !== c && c.startsWith(`${d} `)));
   if (hint !== "movie" && hint !== "show") searches.push(searchGoogleBooks(f, lines.slice(0, 2).join(" ")));
-  const found = (await Promise.all(searches)).flat();
+  // Screenshots are books, movies and shows; music is added by typing it.
+  const found = (await Promise.all(searches)).flat().filter((s) => s.kind !== "music");
 
   const best = new Map<string, Found & { score: number }>();
   // Every result for the same book/title, so links from each source can be combined.
@@ -264,7 +332,7 @@ export async function lookupScreenshot(text: string, f: Fetch = fetch): Promise<
     if (s.year && full.includes(String(s.year))) score += 0.05;
     score += s.boost;
     if (hint && s.kind === hint) score += 0.15;
-    const key = `${s.kind === "book" ? "book" : "screen"}:${norm(s.title.split(/[:(]/)[0])}`;
+    const key = `${family(s.kind)}:${norm(s.title.split(/[:(]/)[0])}`;
     same.set(key, [...(same.get(key) ?? []), s]);
     const prev = best.get(key);
     // Prefer the better score; on a tie keep the one with more details.
@@ -279,37 +347,98 @@ export async function lookupScreenshot(text: string, f: Fetch = fetch): Promise<
   return Promise.all(top.map(([key, s]) => finish(s, same.get(key) ?? [], s.score, f)));
 }
 
+/** Every source's results for a typed title, scored against it. */
+async function gather(title: string, kind: Kind, creator: string | null, f: Fetch) {
+  const q = title.trim();
+  const by = creator?.trim() || null;
+  const searches: Promise<Found[]>[] =
+    kind === "book"
+      ? [
+          searchGoogleBooks(f, `intitle:${q}${by ? ` inauthor:${by}` : ""}`),
+          searchOpenLibrary(f, q, by),
+          searchWikipedia(f, `${q} ${by ?? ""} ${KIND_WORD.book}`.trim()),
+        ]
+      : kind === "music"
+        ? [searchItunes(f, `${q} ${by ?? ""}`.trim(), kind), searchWikipedia(f, `${q} ${by ?? ""} ${by ? "album" : ""}`.trim())]
+        : [searchWikipedia(f, `${q} ${KIND_WORD[kind]}`), searchWikipedia(f, q), searchItunes(f, q, kind)];
+  const found = (await Promise.all(searches)).flat().filter((s) => family(s.kind) === family(kind));
+  const want = surnameOf(by);
+  return found.map((s) => {
+    let score = titleSimilarity(s.title, q);
+    // Music: a band typed as the title ("Radiohead") matches the band itself.
+    if (kind === "music" && s.creator) score = Math.max(score, titleSimilarity(s.creator, q) - 0.1);
+    if (want) score += surnameOf(s.creator) === want || (kind === "music" && surnameOf(s.title) === want) ? 0.4 : s.creator ? -0.4 : 0;
+    if (s.kind === kind) score += 0.1;
+    return { ...s, score: score + s.boost, sim: score };
+  });
+}
+
 /**
  * A title someone typed into Books or Movies ("Dune", or a title with its
  * author): the book or film it most likely is, or null.
  */
 export async function lookupTitle(title: string, kind: Kind, creator: string | null, f: Fetch = fetch): Promise<Suggestion | null> {
-  const q = title.trim();
-  if (!q) return null;
-  const searches =
-    kind === "book"
-      ? [
-          searchGoogleBooks(f, `intitle:${q}${creator ? ` inauthor:${creator}` : ""}`),
-          searchOpenLibrary(f, q, creator),
-          searchWikipedia(f, `${q} ${creator ?? ""} ${KIND_WORD.book}`.trim()),
-        ]
-      : [searchWikipedia(f, `${q} ${KIND_WORD[kind]}`), searchWikipedia(f, q)];
-  const found = (await Promise.all(searches)).flat().filter((s) => (kind === "book" ? s.kind === "book" : s.kind !== "book"));
-  const want = surnameOf(creator);
-  let pick: (Found & { score: number }) | null = null;
-  for (const s of found) {
-    let score = titleSimilarity(s.title, q);
-    if (score < 0.75) continue;
-    if (want) score += surnameOf(s.creator) === want ? 0.4 : s.creator ? -0.4 : 0;
-    if (s.kind === kind) score += 0.1;
-    score += s.boost;
-    if (!pick || score > pick.score) pick = { ...s, score };
-  }
+  if (!title.trim()) return null;
+  const found = await gather(title, kind, creator, f);
+  let pick: (typeof found)[number] | null = null;
+  for (const s of found) if (titleSimilarity(s.title, title) >= 0.75 && (!pick || s.score > pick.score)) pick = s;
   if (!pick) return null;
   const key = norm(pick.title.split(/[:(]/)[0]);
   const all = found.filter((x) => norm(x.title.split(/[:(]/)[0]) === key);
   return finish(pick, all, Math.round(pick.score * 100) / 100, f);
 }
+
+/**
+ * Matches for a typed title, best first, to pick from before adding: each
+ * with the cover and links its sources gave. (Picking one runs completeMedia.)
+ */
+export async function searchMedia(title: string, kind: Kind, creator: string | null, f: Fetch = fetch): Promise<Suggestion[]> {
+  if (!title.trim()) return [];
+  const found = (await gather(title, kind, creator, f)).filter((s) => s.sim >= 0.4);
+  const groups = new Map<string, (typeof found)[number][]>();
+  for (const s of found) {
+    const key = `${family(s.kind)}:${norm(s.title.split(/[:(]/)[0])}:${surnameOf(s.creator) ?? ""}`;
+    groups.set(key, [...(groups.get(key) ?? []), s]);
+  }
+  // A result without an author joins the group with one, when there's just one.
+  for (const [key, list] of groups) {
+    if (!key.endsWith(":")) continue;
+    const mates = [...groups.keys()].filter((k) => k !== key && k.startsWith(key));
+    if (mates.length === 1) {
+      groups.set(mates[0], [...groups.get(mates[0])!, ...list]);
+      groups.delete(key);
+    }
+  }
+  const out: Suggestion[] = [];
+  for (const list of groups.values()) {
+    list.sort((a, b) => b.score - a.score);
+    const s = list[0];
+    const links: Link[] = [];
+    for (const x of list) for (const l of x.links) if (!links.some((y) => y.label === l.label)) links.push(l);
+    const cover = (s.kind === "book" ? list.find((x) => x.kind === "book" && x.cover)?.cover : null) ?? list.find((x) => x.cover)?.cover ?? null;
+    out.push({
+      title: s.title.split(":")[0].trim() || s.title,
+      creator: s.creator ?? list.find((x) => x.creator)?.creator ?? null,
+      year: s.year ?? list.find((x) => x.year)?.year ?? null,
+      kind: s.kind,
+      links: sortLinks(links),
+      url: sortLinks(links)[0]?.url ?? "",
+      cover,
+      score: Math.round(s.score * 100) / 100,
+    });
+  }
+  return out.sort((a, b) => b.score - a.score).slice(0, 8);
+}
+
+/** The one you picked: add its Wikipedia, IMDb and Spotify pages. */
+export async function completeMedia(s: Omit<Suggestion, "url" | "score"> & { score?: number }, f: Fetch = fetch): Promise<Suggestion> {
+  const found: Found = { title: s.title, creator: s.creator, year: s.year, kind: s.kind, links: s.links, cover: s.cover, boost: 0 };
+  const done = await finish(found, [], s.score ?? 1, f);
+  return { ...done, title: s.title };
+}
+
+const sortLinks = (list: Link[]) =>
+  [...list].sort((a, b) => (LINK_ORDER.indexOf(a.label) + 1 || 99) - (LINK_ORDER.indexOf(b.label) + 1 || 99));
 
 /** Combine what each source knows about the chosen match: links, cover, author. */
 async function finish(s: Found, all: Found[], score: number, f: Fetch): Promise<Suggestion> {
@@ -325,10 +454,11 @@ async function finish(s: Found, all: Found[], score: number, f: Fetch): Promise<
 
   if (!links.has("Wikipedia")) {
     // Its Wikipedia article, if it has one: checked to be the same work.
-    const wp = await searchWikipedia(f, `${s.title} ${s.kind === "book" ? creator ?? "" : ""} ${KIND_WORD[s.kind]}`.trim());
+    const band = s.kind === "music" && !creator;
+    const wp = await searchWikipedia(f, `${s.title} ${s.kind === "book" || s.kind === "music" ? creator ?? "" : ""} ${band ? "band" : KIND_WORD[s.kind]}`.trim());
     const hit = wp.find(
       (w) =>
-        (s.kind === "book" ? w.kind === "book" : w.kind !== "book") &&
+        family(w.kind) === family(s.kind) &&
         titleSimilarity(w.title, s.title) >= 0.8 &&
         (!w.creator || !creator || surnameOf(w.creator) === surnameOf(creator)),
     );
@@ -338,16 +468,28 @@ async function finish(s: Found, all: Found[], score: number, f: Fetch): Promise<
       if (!s.wikidata) s = { ...s, wikidata: hit.wikidata };
     }
   }
-  if (s.kind !== "book") {
+  const qid = s.wikidata ?? mates.find((x) => x.wikidata && family(x.kind) === family(s.kind))?.wikidata;
+  if (s.kind === "movie" || s.kind === "show") {
     // Movies and shows: the IMDb page, via the Wikipedia article's Wikidata entry.
-    const qid = s.wikidata ?? mates.find((x) => x.wikidata && x.kind !== "book")?.wikidata;
-    const imdb = qid ? await imdbId(f, qid) : null;
+    const imdb = qid ? await wikidataValue(f, qid, "P345", /^tt\d+$/) : null;
     if (imdb) links.set("IMDb", `https://www.imdb.com/title/${imdb}/`);
+  }
+  if (s.kind === "music") {
+    // The album (or band) on Spotify: its own page when Wikidata knows it, else Spotify's search for it.
+    const album = qid && creator ? await wikidataValue(f, qid, "P2205", /^\w{22}$/) : null;
+    const artist = qid && !album ? await wikidataValue(f, qid, "P1902", /^\w{22}$/) : null;
+    links.set(
+      "Spotify",
+      album
+        ? `https://open.spotify.com/album/${album}`
+        : artist
+          ? `https://open.spotify.com/artist/${artist}`
+          : `https://open.spotify.com/search/${encodeURIComponent([s.title, creator].filter(Boolean).join(" "))}`,
+    );
   }
   // One catalog page is enough for a book.
   if (links.has("Google Books")) links.delete("Open Library");
-  const list = [...links].map(([label, url]) => ({ label, url }));
-  list.sort((a, b) => (LINK_ORDER.indexOf(a.label) + 1 || 99) - (LINK_ORDER.indexOf(b.label) + 1 || 99));
+  const list = sortLinks([...links].map(([label, url]) => ({ label, url })));
   return {
     title: s.title.split(":")[0].trim() || s.title,
     creator,
@@ -360,17 +502,32 @@ async function finish(s: Found, all: Found[], score: number, f: Fetch): Promise<
   };
 }
 
-/** IMDb id (tt…) stored on a Wikidata entry, if any. */
-async function imdbId(f: Fetch, qid: string): Promise<string | null> {
+/** An id stored on a Wikidata entry: IMDb (P345), Spotify album (P2205) or artist (P1902). */
+async function wikidataValue(f: Fetch, qid: string, prop: string, shape: RegExp): Promise<string | null> {
   if (!/^Q\d+$/.test(qid)) return null;
-  const url = `https://www.wikidata.org/w/api.php?action=wbgetclaims&entity=${qid}&property=P345&format=json&origin=*`;
-  const data = (await getJson(f, url, 4000)) as { claims?: { P345?: { mainsnak?: { datavalue?: { value?: string } } }[] } } | null;
-  const id = data?.claims?.P345?.map((c) => c.mainsnak?.datavalue?.value).find((v) => v && /^tt\d+$/.test(v));
+  const url = `https://www.wikidata.org/w/api.php?action=wbgetclaims&entity=${qid}&property=${prop}&format=json&origin=*`;
+  const data = (await getJson(f, url, 4000)) as { claims?: Record<string, { mainsnak?: { datavalue?: { value?: string } } }[]> } | null;
+  const id = data?.claims?.[prop]?.map((c) => c.mainsnak?.datavalue?.value).find((v) => v && shape.test(v));
   return id ?? null;
 }
 
 /** What a book or movie is about, for the About button. */
-export type About = { title: string; summary: string; cover: string | null; source: Link | null; links: Link[] };
+export type About = {
+  title: string;
+  summary: string;
+  cover: string | null;
+  source: Link | null;
+  links: Link[];
+  /** A Google search for it, for when nothing describes it. */
+  search: string;
+  kind: Kind;
+};
+
+/** Google search for a title and its author/director/artist. */
+export function googleFor(title: string, creator: string | null, kind: Kind) {
+  const what = { book: "book", movie: "movie", show: "TV show", music: creator ? "album" : "band" }[kind];
+  return `https://www.google.com/search?q=${encodeURIComponent([`"${title}"`, creator, what].filter(Boolean).join(" "))}`;
+}
 
 const stripHtml = (s: string) =>
   s
@@ -432,6 +589,7 @@ export async function aboutMedia(
       cover = found.cover;
     }
   }
+  const search = googleFor(r.title, head?.creator ?? null, kind);
   const of = (re: RegExp) => links.find((l) => re.test(l.url));
   const tries: [Link | undefined, (f: Fetch, url: string) => Promise<{ summary: string; cover: string | null } | null>][] =
     kind === "book"
@@ -444,9 +602,17 @@ export async function aboutMedia(
   for (const [link, get] of tries) {
     if (!link) continue;
     const got = await get(f, link.url);
-    if (got) return { title: r.title, summary: got.summary, cover: cover ?? got.cover, source: link, links };
+    if (got) return { title: r.title, summary: got.summary, cover: cover ?? got.cover, source: link, links, search, kind };
   }
-  return links.length || cover ? { title: r.title, summary: "", cover, source: null, links } : null;
+  // Movies and shows: Apple's description of it.
+  if (kind === "movie" || kind === "show") {
+    const it = (await searchItunes(f, r.title, kind)).find((x) => titleSimilarity(x.title, r.title) >= 0.85 && x.summary);
+    if (it?.summary) {
+      const link = it.links[0] ?? null;
+      return { title: r.title, summary: it.summary, cover: cover ?? it.cover, source: link, links, search, kind };
+    }
+  }
+  return { title: r.title, summary: "", cover, source: null, links, search, kind };
 }
 
 /** Words around the title that say what kind of thing it is. */
@@ -474,7 +640,9 @@ export function manualSuggestion(text: string, kind: Kind): Suggestion | null {
   return { title, creator, year: null, kind, links: [], url: "", cover: null, score: 0 };
 }
 
-export const KIND_LABEL: Record<Kind, string> = { book: "Book", movie: "Movie", show: "TV show" };
+export const KIND_LABEL: Record<Kind, string> = { book: "Book", movie: "Movie", show: "TV show", music: "Music" };
+/** What the person behind it is called, for an input's label. */
+export const CREATOR_LABEL: Record<Kind, string> = { book: "Author", movie: "Director", show: "Created by", music: "Artist or band" };
 
 /** The lines a match adds to a reminder's notes. */
 export function matchNotes(s: Pick<Suggestion, "kind" | "creator" | "year" | "links">) {
@@ -505,7 +673,8 @@ export function rowLinks(r: { url: string | null; notes: string }, kind?: string
     const named = linkLabel(r.url);
     out.push({ label: kind === "recipes" ? "Recipe" : named.includes(".") ? "Website" : named, url: r.url });
   }
-  for (const l of linksInNotes(r.notes)) if (!out.some((o) => o.url === l.url) && !isSearchLink(l.url)) out.push(l);
+  // Each link once: the same page, or a second page on the same site, isn't shown again.
+  for (const l of linksInNotes(r.notes)) if (!out.some((o) => o.url === l.url || o.label === l.label) && !isSearchLink(l.url)) out.push(l);
   return out.slice(0, 6);
 }
 
@@ -522,8 +691,8 @@ export function describeSuggestion(s: Pick<Suggestion, "kind" | "creator" | "yea
 /** A book/movie/show's details at the top of its notes: "Book · Author · 2021" and link lines. */
 export type MediaHead = { kind: Kind; creator: string | null; year: number | null; links: Link[] };
 
-const HEAD_RE = /^(Book|Movie|TV show)( · .*)?$/;
-const LABEL_KIND: Record<string, Kind> = { Book: "book", Movie: "movie", "TV show": "show" };
+const HEAD_RE = /^(Book|Movie|TV show|Music)( · .*)?$/;
+const LABEL_KIND: Record<string, Kind> = { Book: "book", Movie: "movie", "TV show": "show", Music: "music" };
 
 /** Separate the details a match wrote from what the person wrote. */
 export function splitMediaNotes(notes: string): { head: MediaHead | null; rest: string } {
@@ -577,6 +746,7 @@ export function mediaKindOf(c: { kind: string; name: string } | null | undefined
   if (/\b(books?|read|reading|to read|novels?)\b/i.test(c.name)) return "book";
   if (/\b(movies?|films?|cinema)\b/i.test(c.name)) return "movie";
   if (/\b(tv|shows?|series|television)\b/i.test(c.name)) return "show";
+  if (/\b(music|albums?|songs?|bands?|artists?|listen|hear|records?|vinyl)\b/i.test(c.name)) return "music";
   return null;
 }
 export const isBookCategory = (c: { kind: string; name: string } | null | undefined) => mediaKindOf(c) === "book";

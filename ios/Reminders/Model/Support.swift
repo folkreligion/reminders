@@ -172,7 +172,7 @@ enum Alerts {
 
 /// Books, movies and shows lists get an author / director box.
 enum MediaKind: String {
-    case book, movie, show
+    case book, movie, show, music
 
     init?(_ c: Category?) {
         guard let c, c.kind == "list" || c.kind == "media" else { return nil }
@@ -183,6 +183,7 @@ enum MediaKind: String {
         if has(["books?", "read", "reading", "novels?"]) { self = .book }
         else if has(["movies?", "films?", "cinema"]) { self = .movie }
         else if has(["tv", "shows?", "series", "television"]) { self = .show }
+        else if has(["music", "albums?", "songs?", "bands?", "artists?", "listen", "hear", "records?", "vinyl"]) { self = .music }
         else { return nil }
     }
 
@@ -191,6 +192,36 @@ enum MediaKind: String {
         case .book: return "Author"
         case .movie: return "Director"
         case .show: return "Created by"
+        case .music: return "Artist or band"
+        }
+    }
+
+    /// "a book", "a movie"… for the add button.
+    var noun: String {
+        switch self {
+        case .book: return "book"
+        case .movie: return "movie"
+        case .show: return "show"
+        case .music: return "album or band"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .book: return "book.closed"
+        case .movie: return "film"
+        case .show: return "tv"
+        case .music: return "music.note"
+        }
+    }
+
+    /// The word at the start of its notes: "Book · Andy Weir · 2021".
+    var label: String {
+        switch self {
+        case .book: return "Book"
+        case .movie: return "Movie"
+        case .show: return "TV show"
+        case .music: return "Music"
         }
     }
 }

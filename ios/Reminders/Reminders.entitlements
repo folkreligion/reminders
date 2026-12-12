@@ -5,5 +5,10 @@
 	<!-- Lets reminders break through Focus modes, like the Clock app. -->
 	<key>com.apple.developer.usernotifications.time-sensitive</key>
 	<true/>
+	<!-- The sign-in is shared with the Share button's extension (Share → Anchor). -->
+	<key>keychain-access-groups</key>
+	<array>
+		<string>PL398459K4.com.folkreligion.anchor.shared</string>
+	</array>
 </dict>
 </plist>

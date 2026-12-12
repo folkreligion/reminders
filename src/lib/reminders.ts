@@ -216,7 +216,7 @@ export async function resolveCategoryTag(userId: string, tag: string, contextId?
 export async function createFromText(
   user: User,
   text: string,
-  opts: { source?: string; categoryId?: string | null; notes?: string; title?: string; creator?: string; day?: string; parentId?: string | null; cover?: string | null; url?: string | null } = {},
+  opts: { source?: string; categoryId?: string | null; notes?: string; title?: string; creator?: string; day?: string; parentId?: string | null; cover?: string | null; url?: string | null; exact?: boolean } = {},
 ) {
   const parsed = parseReminder(text, { timezone: user.timezone, allDayTime: user.allDayTime });
   // No date typed, but added from a day's list: that day, as an all-day reminder.
@@ -261,7 +261,7 @@ export async function createFromText(
     // Look it up: its real pages (Google Books, Wikipedia, IMDb) and cover.
     // A slow source doesn't hold up adding it.
     const creator = m ? splitMediaNotes(m.notes).head?.creator ?? null : null;
-    const found = await Promise.race([
+    const found = opts.exact ? null : await Promise.race([
       lookupTitle(title, media ?? "book", creator).catch(() => null),
       new Promise<null>((ok) => setTimeout(() => ok(null), 4500)),
     ]);

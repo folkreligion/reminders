@@ -3,7 +3,7 @@ import { CatIcon } from "./CatIcon";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { format, startOfDay } from "date-fns";
-import { describeSuggestion, type Link as WebLink } from "@/lib/lookup";
+import { describeSuggestion, mediaKindOf, type Link as WebLink } from "@/lib/lookup";
 import { mediaRoot, SECTION_LABEL, sectionTarget, sortScreenshot } from "@/lib/media-capture";
 import type { CategoryDTO, PhotoDTO, ReminderDTO } from "@/lib/types";
 import { AlarmOverlay } from "./AlarmOverlay";
@@ -268,7 +268,7 @@ export default function App() {
   /** New reminder, then any settings the add form chose (alarm, nudge, focus, a hand-picked date). */
   const create: CreateFn = async (text, categoryId, opts) => {
     try {
-      let r = await api.add(text, categoryId, { day: opts.day, creator: opts.creator, parentId: opts.parentId });
+      let r = await api.add(text, categoryId, { day: opts.day, creator: opts.creator, parentId: opts.parentId, media: opts.media, exact: opts.exact });
       if (opts.patch && Object.keys(opts.patch).length) r = { ...r, ...(await api.update(r.id, opts.patch)).reminder };
       setReminders((rs) => [...rs, r]);
       const cat = await categoryOf(r);
@@ -282,6 +282,18 @@ export default function App() {
       throw e;
     }
   };
+
+  /** A pasted link: the server reads the page and files it. */
+  async function shareLink(url: string, categoryId: string | null) {
+    try {
+      const res = await api.share(url, "", categoryId);
+      setReminders((rs) => [...rs, res.reminder]);
+      setToast({ msg: `Added “${res.reminder.title}” to ${res.where}${res.detail ? ` · ${res.detail}` : ""}` });
+    } catch (e) {
+      setToast({ msg: (e as Error).message });
+      throw e;
+    }
+  }
 
   /**
    * New reminder from a photo: read its text on this device, look up the book
@@ -487,7 +499,13 @@ export default function App() {
   const catRank = (id: string | null) => (id ? order.findIndex((o) => o.c.id === id) : -1);
   const sorted = (items: ReminderDTO[], p: SortPrefs = sort) => applySort(items, p, catRank);
   const inline = (target: AddTarget, placeholder?: string) => (
-    <InlineAdd target={target} onCreate={create} onMore={setAdding} placeholder={placeholder} />
+    <InlineAdd
+      target={target}
+      onCreate={create}
+      onMore={setAdding}
+      placeholder={placeholder}
+      mediaKind={target.categoryId ? mediaKindOf(catById.get(target.categoryId)) : null}
+    />
   );
   const dayStr = (d: Date) => format(d, "yyyy-MM-dd");
   const focusList = open.filter((r) => r.focused);
@@ -1016,7 +1034,7 @@ export default function App() {
         <PlusIcon width={26} height={26} />
       </button>
 
-      {adding && <AddModal target={adding} categories={categories} onClose={() => setAdding(null)} onCreate={create} onAddPhoto={addPhoto} />}
+      {adding && <AddModal target={adding} categories={categories} onClose={() => setAdding(null)} onCreate={create} onAddPhoto={addPhoto} onShare={shareLink} />}
 
       {sheet && (() => {
         const r = reminders.find((x) => x.id === sheet.id);
