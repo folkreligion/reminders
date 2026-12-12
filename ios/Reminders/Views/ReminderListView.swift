@@ -284,7 +284,6 @@ struct ReminderListView: View {
         .accessibilityLabel("Sort")
     }
 
-    @ViewBuilder
     /// Places: smaller rows, grouped by cuisine when that's turned on.
     @ViewBuilder private func placeRows(_ list: [Reminder]) -> some View {
         if byCuisine {
