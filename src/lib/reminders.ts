@@ -3,7 +3,7 @@ import { and, asc, eq, gte, isNull, or, sql } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import type { Category, CategoryKind, Reminder, User } from "@/db/schema";
 import { matchTag, pathParent } from "./category-tree";
-import { mediaFromTyped, mediaKindOf } from "./lookup";
+import { lookupTitle, matchNotes, mediaFromTyped, mediaKindOf, similarity, splitMediaNotes } from "./lookup";
 import { KITCHEN_TAGS, kitchenDetails, kitchenReminderAt, type Storage } from "./kitchen";
 import { parseHHMM, parseReminder } from "./parse";
 import { TZDate } from "@date-fns/tz";
@@ -43,6 +43,8 @@ export function toDTO(r: Reminder, photos?: PhotoDTO[]): ReminderDTO {
     parentId: r.parentId ?? null,
     url: r.url ?? null,
     spot: r.spot ?? null,
+    cover: r.cover ?? null,
+    cuisine: r.cuisine ?? null,
     createdAt: r.createdAt.toISOString(),
   };
 }
@@ -198,7 +200,7 @@ export async function resolveCategoryTag(userId: string, tag: string, contextId?
 export async function createFromText(
   user: User,
   text: string,
-  opts: { source?: string; categoryId?: string | null; notes?: string; title?: string; creator?: string; day?: string; parentId?: string | null } = {},
+  opts: { source?: string; categoryId?: string | null; notes?: string; title?: string; creator?: string; day?: string; parentId?: string | null; cover?: string | null; url?: string | null } = {},
 ) {
   const parsed = parseReminder(text, { timezone: user.timezone, allDayTime: user.allDayTime });
   // No date typed, but added from a day's list: that day, as an all-day reminder.
@@ -231,9 +233,22 @@ export async function createFromText(
   // Books, movies, TV: "The Strangers by Naomi Alderman", or the author typed
   // in its own box, keeps title and author apart.
   const media = mediaKindOf(category);
+  let cover: string | null = opts.cover ?? null;
   if (ownTitle && !notes && (media || opts.creator?.trim())) {
     const m = mediaFromTyped(title, media ?? "book", opts.creator);
     if (m) ({ title, notes } = m);
+    // Look it up: its real pages (Google Books, Wikipedia, IMDb) and cover.
+    // A slow source doesn't hold up adding it.
+    const creator = m ? splitMediaNotes(m.notes).head?.creator ?? null : null;
+    const found = await Promise.race([
+      lookupTitle(title, media ?? "book", creator).catch(() => null),
+      new Promise<null>((ok) => setTimeout(() => ok(null), 4500)),
+    ]);
+    if (found) {
+      if (similarity(found.title, title) >= 0.9) title = found.title;
+      notes = matchNotes({ ...found, creator: creator ?? found.creator });
+      cover = found.cover;
+    }
   }
   // Daily: shows up every day until you take it off the list.
   if (category?.kind === "daily" && !kitchen) {
@@ -269,7 +284,8 @@ export async function createFromText(
       nagMinutes: user.prefs?.nudgeMinutes ?? 60,
       position: Date.now() / 1000, // after anything arranged by hand
       parentId: parentId ?? null,
-      url: findUrl(text) ?? findUrl(notes),
+      url: opts.url ?? findUrl(text) ?? findUrl(notes),
+      cover,
       source: opts.source ?? "app",
     })
     .returning();
@@ -337,6 +353,8 @@ export type ReminderPatch = Partial<{
   position: number;
   parentId: string | null;
   url: string | null;
+  cover: string | null;
+  cuisine: string | null;
 }>;
 
 export async function updateReminder(user: User, id: string, patch: ReminderPatch) {
@@ -364,6 +382,8 @@ export async function updateReminder(user: User, id: string, patch: ReminderPatc
   if (patch.focused !== undefined) set.focused = patch.focused;
   if (patch.position !== undefined) set.position = patch.position;
   if (patch.url !== undefined) set.url = patch.url?.trim() || null;
+  if (patch.cover !== undefined) set.cover = patch.cover?.trim() || null;
+  if (patch.cuisine !== undefined) set.cuisine = patch.cuisine?.trim().slice(0, 60) || null;
   if (patch.parentId !== undefined) {
     if (patch.parentId === id) throw new Error("Unknown reminder");
     if (patch.parentId && !(await getReminder(user.id, patch.parentId))) throw new Error("Unknown reminder");
@@ -439,6 +459,8 @@ export async function updateReminder(user: User, id: string, patch: ReminderPatc
             parentId: current.parentId,
             url: set.url !== undefined ? set.url : current.url,
             spot: set.spot !== undefined ? set.spot : current.spot,
+            cover: set.cover !== undefined ? set.cover : current.cover,
+            cuisine: set.cuisine !== undefined ? set.cuisine : current.cuisine,
             previousId: current.id,
             source: current.source,
           })

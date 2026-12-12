@@ -11,7 +11,22 @@ export function directionsUrl(r: Pick<ReminderDTO, "title" | "spot">) {
   return `https://www.google.com/maps/dir/?${q}`;
 }
 
-export type FoundSpot = { spot: Spot; website: string | null };
+export type FoundSpot = { spot: Spot; website: string | null; cuisine: string | null };
+
+/** Kinds of food to pick from (any other can be typed). */
+export const CUISINES = [
+  "American", "Bakery", "Barbecue", "Breakfast", "Burgers", "Cafe", "Chinese", "Dessert", "Ethiopian", "French", "Greek",
+  "Indian", "Italian", "Japanese", "Korean", "Mediterranean", "Mexican", "Middle Eastern", "Pizza", "Ramen", "Sandwiches",
+  "Seafood", "Spanish", "Steakhouse", "Sushi", "Tacos", "Thai", "Vegan", "Vegetarian", "Vietnamese",
+];
+
+/** OpenStreetMap's cuisine tag ("thai;noodle", "ice_cream") → "Thai". */
+export function cuisineLabel(tag: string | undefined | null): string | null {
+  const first = tag?.split(";")[0]?.trim().replace(/_/g, " ");
+  if (!first) return null;
+  const known = CUISINES.find((c) => c.toLowerCase() === first.toLowerCase());
+  return known ?? first.replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
 
 /** Search OpenStreetMap for a place by name, from the browser. */
 export async function findSpots(q: string, near?: { lat: number; lng: number } | null): Promise<FoundSpot[]> {
@@ -32,6 +47,7 @@ export async function findSpots(q: string, near?: { lat: number; lng: number } |
     return {
       spot: { name, address: address || undefined, lat: Number(h.lat), lng: Number(h.lon) },
       website: site ? (/^https?:\/\//.test(site) ? site : `https://${site}`) : null,
+      cuisine: cuisineLabel(h.extratags?.cuisine),
     };
   });
 }
@@ -113,6 +129,7 @@ export function SpotField({ r, onPatch, field, near }: { r: ReminderDTO; onPatch
   const [found, setFound] = useState<FoundSpot[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [url, setUrl] = useState(r.url ?? "");
+  const [cuisine, setCuisine] = useState(r.cuisine ?? "");
   const search = async () => {
     const term = (q || r.title).trim();
     if (!term) return;
@@ -151,7 +168,8 @@ export function SpotField({ r, onPatch, field, near }: { r: ReminderDTO; onPatch
               <button
                 className="w-full px-3 py-2 text-left hover:bg-black/5 dark:hover:bg-white/5"
                 onClick={() => {
-                  onPatch({ spot: f.spot, ...(f.website && !r.url ? { url: f.website } : {}) });
+                  onPatch({ spot: f.spot, ...(f.website && !r.url ? { url: f.website } : {}), ...(f.cuisine && !r.cuisine ? { cuisine: f.cuisine } : {}) });
+                  if (f.cuisine && !r.cuisine) setCuisine(f.cuisine);
                   if (f.website && !r.url) setUrl(f.website);
                   setFound(null);
                   setQ("");
@@ -164,6 +182,24 @@ export function SpotField({ r, onPatch, field, near }: { r: ReminderDTO; onPatch
           ))}
         </ul>
       )}
+      <label className="block">
+        <span className="mb-1 block text-xs font-medium text-neutral-500">Cuisine</span>
+        <input
+          value={cuisine}
+          onChange={(e) => setCuisine(e.target.value)}
+          onBlur={() => {
+            const v = cuisine.trim();
+            if ((v || null) !== r.cuisine) onPatch({ cuisine: v || null });
+          }}
+          onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+          list="cuisines"
+          placeholder="e.g. Thai (for restaurants)"
+          className={`${field} w-full`}
+        />
+        <datalist id="cuisines">
+          {CUISINES.map((c) => <option key={c} value={c} />)}
+        </datalist>
+      </label>
       <label className="block">
         <span className="mb-1 block text-xs font-medium text-neutral-500">Website</span>
         <input

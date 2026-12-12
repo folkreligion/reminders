@@ -32,8 +32,13 @@ struct WebLink: Codable, Hashable, Sendable, Identifiable {
             let named = siteName(u)
             out.append(WebLink(label: kind == "recipes" ? "Recipe" : named.contains(".") ? "Website" : named, url: u))
         }
-        for l in inNotes(notes) where !out.contains(where: { $0.url == l.url }) { out.append(l) }
+        for l in inNotes(notes) where !out.contains(where: { $0.url == l.url }) && !isSearch(l.url) { out.append(l) }
         return Array(out.prefix(6))
+    }
+
+    /// A search page rather than the thing itself (older matches saved these).
+    static func isSearch(_ url: String) -> Bool {
+        url.contains("goodreads.com/search") || url.contains("imdb.com/find") || url.contains("google.com/search")
     }
 
     static func siteName(_ url: String) -> String {
@@ -42,6 +47,7 @@ struct WebLink: Codable, Hashable, Sendable, Identifiable {
         if host.hasSuffix("goodreads.com") { return "Goodreads" }
         if host.hasSuffix("wikipedia.org") { return "Wikipedia" }
         if host.hasSuffix("imdb.com") { return "IMDb" }
+        if host == "books.google.com" || host == "play.google.com" { return "Google Books" }
         if host.hasSuffix("openlibrary.org") { return "Open Library" }
         return host
     }
@@ -105,4 +111,39 @@ extension API {
         }
         return data
     }
+}
+
+/// A book, movie or show's details line at the top of its notes: "Book · Andy Weir · 2021".
+struct MediaHead {
+    var kind: String // "book", "movie" or "show"
+    var creator: String?
+    var year: Int?
+
+    init?(notes: String) {
+        let first = notes.split(separator: "\n", omittingEmptySubsequences: false).first.map(String.init)?.trimmingCharacters(in: .whitespaces) ?? ""
+        var parts = first.components(separatedBy: " · ")
+        switch parts.first {
+        case "Book": kind = "book"
+        case "Movie": kind = "movie"
+        case "TV show": kind = "show"
+        default: return nil
+        }
+        parts.removeFirst()
+        if let last = parts.last, last.count == 4, let y = Int(last) { year = y; parts.removeLast() }
+        creator = parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    /// Books show their author, movies and shows their year.
+    var rowLine: String? {
+        kind == "book" ? creator.map { "by \($0)" } : year.map(String.init)
+    }
+}
+
+/// What a book or movie is about, from the server.
+struct AboutInfo: Decodable {
+    var title: String
+    var summary: String
+    var cover: String?
+    var source: WebLink?
+    var links: [WebLink]
 }

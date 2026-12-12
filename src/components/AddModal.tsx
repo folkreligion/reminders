@@ -1,10 +1,12 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { format } from "date-fns";
 import { parseReminder } from "@/lib/parse";
 import type { CategoryDTO } from "@/lib/types";
 import type { Patch } from "./api";
-import { TwoLevelChips } from "./CategoryChooser";
+import { ListMenu } from "./CategoryChooser";
+import { CameraIcon } from "./Icons";
+import { mediaKindOf } from "@/lib/lookup";
 import { fromInputs, TIME_PICKS } from "./format";
 import { Modal } from "./Modal";
 import { useAllDayTime, usePrefs } from "./prefs";
@@ -16,8 +18,25 @@ export type CreateFn = (text: string, categoryId: string | null, opts: { day?: s
 
 const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-/** The full "new reminder" form: date, time, alarm, nudge, list and focus up front. */
-export function AddModal({ target, categories, onClose, onCreate }: { target: AddTarget; categories: CategoryDTO[]; onClose: () => void; onCreate: CreateFn }) {
+export type AddPhotoFn = (file: File, text: string, categoryId: string | null, status: (s: string) => void) => Promise<void>;
+
+/**
+ * The + button's "new reminder" box: what to add, which list (dropdown), a
+ * photo or screenshot, then date, time, alarm, nudge and focus.
+ */
+export function AddModal({
+  target,
+  categories,
+  onClose,
+  onCreate,
+  onAddPhoto,
+}: {
+  target: AddTarget;
+  categories: CategoryDTO[];
+  onClose: () => void;
+  onCreate: CreateFn;
+  onAddPhoto: AddPhotoFn;
+}) {
   const allDayTime = useAllDayTime();
   const prefs = usePrefs();
   const [text, setText] = useState(target.text ?? "");
@@ -31,6 +50,30 @@ export function AddModal({ target, categories, onClose, onCreate }: { target: Ad
   const [focused, setFocused] = useState(!!target.focused);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [creator, setCreator] = useState("");
+  const [photoStatus, setPhotoStatus] = useState("");
+  // Books, movies, TV: a box for the author or director.
+  const mediaKind = mediaKindOf(categories.find((c) => c.id === categoryId));
+  const creatorLabel = mediaKind === "book" ? "Author" : mediaKind === "movie" ? "Director" : mediaKind === "show" ? "Created by" : null;
+  const familyOf = (() => {
+    const c = categories.find((x) => x.id === target.categoryId);
+    return c ? (c.parentId ?? c.id) : null;
+  })();
+
+  async function pickPhoto(e: React.ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(e.target.files ?? []);
+    e.target.value = "";
+    if (!files.length || busy) return;
+    setBusy(true);
+    try {
+      // Typed text (e.g. "#movies") applies to every photo picked.
+      for (const f of files) await onAddPhoto(f, text.trim(), categoryId, setPhotoStatus);
+      onClose();
+    } catch {
+      setBusy(false);
+      setPhotoStatus("");
+    }
+  }
 
   const parsed = useMemo(() => {
     try {
@@ -87,7 +130,7 @@ export function AddModal({ target, categories, onClose, onCreate }: { target: Ad
     try {
       // A day list's date applies only when nothing else was typed or picked.
       const day = !manual && !parsed?.dueAt ? target.day : undefined;
-      await onCreate(text.trim(), categoryId, { day, patch });
+      await onCreate(text.trim(), categoryId, { day, patch, ...(creatorLabel && creator.trim() ? { creator: creator.trim() } : {}) });
       onClose();
     } catch (e) {
       setErr((e as Error).message);
@@ -114,14 +157,37 @@ export function AddModal({ target, categories, onClose, onCreate }: { target: Ad
       }
     >
       <form onSubmit={submit} className="space-y-3 p-4">
-        <input
-          autoFocus
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder="Call mom tomorrow 6pm"
-          aria-label="Reminder"
-          className={`${field} w-full text-[17px] font-medium md:text-base`}
-        />
+        <div className="flex items-center gap-1.5 rounded-2xl border border-black/10 bg-white py-1 pl-3 pr-1.5 shadow-sm focus-within:border-teal-500 focus-within:ring-2 focus-within:ring-teal-500/20 dark:border-white/15 dark:bg-white/5">
+          <input
+            autoFocus
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder={creatorLabel ? "Title" : "Call mom tomorrow 6pm"}
+            aria-label="Reminder"
+            enterKeyHint="done"
+            autoComplete="off"
+            className="min-w-0 flex-1 bg-transparent py-1.5 text-[17px] font-medium outline-none placeholder:font-normal placeholder:text-neutral-400 md:text-base"
+          />
+          <ListMenu categories={categories} value={categoryId} onChange={setCategoryId} familyOf={familyOf} />
+          <label
+            className={`shrink-0 cursor-pointer rounded-lg p-1.5 text-neutral-500 hover:bg-black/5 dark:hover:bg-white/10 ${busy ? "pointer-events-none opacity-30" : ""}`}
+            title="Add from a photo or screenshot"
+          >
+            <CameraIcon />
+            <span className="sr-only">Add from a photo or screenshot</span>
+            <input type="file" accept="image/*" multiple className="sr-only" onChange={pickPhoto} disabled={busy} />
+          </label>
+        </div>
+        {photoStatus && <p className="-mt-1 px-1 text-xs text-neutral-500" role="status">{photoStatus}</p>}
+        {creatorLabel && (
+          <input
+            value={creator}
+            onChange={(e) => setCreator(e.target.value)}
+            placeholder={`${creatorLabel} (optional)`}
+            aria-label={creatorLabel}
+            className={`${field} w-full`}
+          />
+        )}
         {parsed?.dueAt && !manual && (
           <p className="-mt-1 px-1 text-xs font-medium text-teal-700 dark:text-teal-400">
             ✓ Found a date: {format(parsed.dueAt, parsed.allDay ? "EEE, MMM d" : "EEE, MMM d 'at' h:mm a")}
@@ -184,8 +250,6 @@ export function AddModal({ target, categories, onClose, onCreate }: { target: Ad
         </div>
 
         <div className={card}>
-          <span className={label}>List</span>
-          <TwoLevelChips categories={categories} value={categoryId} onChange={setCategoryId} />
           {parsed?.categoryTag && <p className="text-xs text-neutral-500">Goes to #{parsed.categoryTag}, as typed.</p>}
           <Switch on={focused} onClick={() => setFocused(!focused)} title="★ Focus task" hint="Shows in Focus on the home page" />
         </div>
@@ -227,12 +291,15 @@ function Switch({ on, onClick, title, hint }: { on: boolean; onClick: () => void
 export function InlineAdd({ target, onCreate, onMore, placeholder = "Add a reminder" }: { target: AddTarget; onCreate: CreateFn; onMore: (t: AddTarget) => void; placeholder?: string }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const form = useRef<HTMLFormElement>(null);
   const patch: Patch = {};
   if (target.focused) patch.focused = true;
   if (target.alarm) patch.alarm = true;
   return (
     <form
-      className="flex items-center gap-2 px-2 py-1.5"
+      ref={form}
+      className="group/add flex items-center gap-2 px-2 py-0.5 opacity-70 transition-opacity focus-within:opacity-100 hover:opacity-100"
       onSubmit={async (e) => {
         e.preventDefault();
         const t = text.trim();
@@ -248,13 +315,21 @@ export function InlineAdd({ target, onCreate, onMore, placeholder = "Add a remin
         }
       }}
     >
-      <span className="grid h-[22px] w-[22px] shrink-0 place-items-center rounded-md border-2 border-dashed border-teal-500/60 text-sm font-bold leading-none text-teal-600">+</span>
+      <button
+        type="button"
+        onClick={() => (text.trim() ? form.current?.requestSubmit() : input.current?.focus())}
+        aria-label={text.trim() ? "Add" : placeholder}
+        className="grid h-[20px] w-[20px] shrink-0 place-items-center rounded-md border border-dashed border-neutral-300 text-sm leading-none text-neutral-400 hover:border-teal-500 hover:text-teal-600 dark:border-neutral-600"
+      >
+        +
+      </button>
       <input
+        ref={input}
         value={text}
         onChange={(e) => setText(e.target.value)}
         placeholder={placeholder}
         aria-label={placeholder}
-        className="min-w-0 flex-1 bg-transparent py-1 text-[16px] placeholder:text-neutral-400 focus:outline-none md:text-[15px]"
+        className="min-w-0 flex-1 bg-transparent py-1 text-[16px] placeholder:text-neutral-400/80 focus:outline-none md:text-sm"
       />
       <button
         type="button"
@@ -264,7 +339,7 @@ export function InlineAdd({ target, onCreate, onMore, placeholder = "Add a remin
         }}
         aria-label="More options"
         title="Date, time, alarm…"
-        className="rounded-lg p-1.5 text-neutral-400 hover:bg-black/5 hover:text-teal-600 dark:hover:bg-white/10"
+        className="rounded-lg p-1 text-neutral-300 opacity-0 hover:bg-black/5 hover:text-teal-600 group-focus-within/add:opacity-100 group-hover/add:opacity-100 dark:text-neutral-600 dark:hover:bg-white/10"
       >
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" /><circle cx="16" cy="6" r="2" /><circle cx="10" cy="12" r="2" /><circle cx="18" cy="18" r="2" /></svg>
       </button>

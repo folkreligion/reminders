@@ -105,3 +105,20 @@ function Toggle({ on, onClick, children }: { on: boolean; onClick: () => void; c
     </button>
   );
 }
+
+/** An on/off choice remembered on this device. */
+export function useLocalFlag(key: string) {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    try {
+      setOn(localStorage.getItem(key) === "1");
+    } catch {}
+  }, [key]);
+  const set = (v: boolean) => {
+    setOn(v);
+    try {
+      localStorage.setItem(key, v ? "1" : "0");
+    } catch {}
+  };
+  return [on, set] as const;
+}

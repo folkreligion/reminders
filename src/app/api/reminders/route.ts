@@ -27,6 +27,8 @@ const Body = z.object({
   day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   // A subtask of this reminder.
   parentId: z.string().uuid().nullable().optional(),
+  // A matched book's cover or movie's poster.
+  cover: z.string().url().max(2000).nullable().optional(),
 });
 
 export const POST = handler(async (req: Request) => {
@@ -40,6 +42,7 @@ export const POST = handler(async (req: Request) => {
     creator: parsed.data.creator,
     day: parsed.data.day,
     parentId: parsed.data.parentId,
+    cover: parsed.data.cover,
   }).catch((e: Error) => {
     if (["Unknown category", "Unknown reminder", "Nothing to add"].includes(e.message)) throw new HttpError(400, e.message);
     throw e;

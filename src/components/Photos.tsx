@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { describeSuggestion, linksInNotes, lookupScreenshot, manualSuggestion, matchNotes, splitByAuthor, type Suggestion } from "@/lib/lookup";
+import { describeSuggestion, isSearchLink, linksInNotes, lookupScreenshot, manualSuggestion, matchNotes, splitByAuthor, type Suggestion } from "@/lib/lookup";
 import type { PhotoDTO, ReminderDTO } from "@/lib/types";
 import type { Patch } from "./api";
 import { CameraIcon, TrashIcon } from "./Icons";
@@ -36,7 +36,7 @@ export function notesWithMatch(notes: string, s: Suggestion) {
 
 /** Buttons for the links in a reminder's notes (Goodreads, Wikipedia…). */
 export function LinkButtons({ notes, dark = false }: { notes: string; dark?: boolean }) {
-  const links = linksInNotes(notes).slice(0, 4);
+  const links = linksInNotes(notes).filter((l) => !isSearchLink(l.url)).slice(0, 4);
   if (!links.length) return null;
   return (
     <div className="flex flex-col gap-1.5">
@@ -131,12 +131,12 @@ export function PhotoPanel({
   }
 
   // Leave out the match already in use (its link is in the notes).
-  const others = matches?.filter((s) => !r.notes.includes(s.url)) ?? null;
+  const others = matches?.filter((s) => !s.url || !r.notes.includes(s.url)) ?? null;
   // Opened later with nothing new to offer: stay quiet. Asked just now: say so.
   const shown = others && (others.length || asked) ? others : null;
 
   const pick = (s: Suggestion) => {
-    onPatch({ title: s.title, notes: notesWithMatch(r.notes, s) });
+    onPatch({ title: s.title, notes: notesWithMatch(r.notes, s), ...(s.cover ? { cover: s.cover } : {}) });
     setMatches(null);
     recentMatches.delete(r.id);
   };
@@ -191,7 +191,7 @@ export function PhotoPanel({
               <p className="px-1 pb-1 text-xs font-medium text-neutral-500">Is it one of these? Tap to use it as the title.</p>
               {shown.map((s) => (
                 <button
-                  key={s.url}
+                  key={s.url || s.title}
                   onClick={() => pick(s)}
                   className="flex w-full items-baseline gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-black/5 dark:hover:bg-white/10"
                 >
@@ -206,7 +206,7 @@ export function PhotoPanel({
                 {matches?.length
                   ? "No other matches found. Type the title above if this isn’t it."
                   : r.title.trim()
-                    ? `Couldn’t find “${splitByAuthor(r.title).title}” online (very new books often aren’t listed yet). Save it anyway with a search link:`
+                    ? `Couldn’t find “${splitByAuthor(r.title).title}” online (very new books often aren’t listed yet). Save it anyway as:`
                     : "No book or movie found in the photo’s text. Type the title above."}
               </p>
               {!matches?.length && r.title.trim() && (
@@ -220,7 +220,7 @@ export function PhotoPanel({
                           onClick={() => pick(s)}
                           className="rounded-lg bg-teal-50 px-2.5 py-1 text-sm font-medium text-teal-700 hover:bg-teal-100 dark:bg-teal-950 dark:text-teal-300"
                         >
-                          {k === "book" ? "It’s a book · Goodreads" : "It’s a movie · IMDb"}
+                          {k === "book" ? "A book" : "A movie"}
                         </button>
                       )
                     );

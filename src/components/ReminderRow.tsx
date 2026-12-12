@@ -10,6 +10,7 @@ import { PhotoPanel, PhotoThumb } from "./Photos";
 import { nudgeLabel, WhenSection } from "./WhenSection";
 import { CatIcon } from "./CatIcon";
 import { Modal } from "./Modal";
+import { AboutModal } from "./About";
 import { ExpiryBadge, KitchenFields } from "./Kitchen";
 import { directionsUrl, SpotField } from "./Places";
 import { ingredientLines } from "@/lib/aisles";
@@ -38,6 +39,8 @@ type Props = {
   onAddToGroceries?: (items: string[]) => Promise<void>;
   /** Drag handle, when the list is in "my order". */
   handle?: React.ReactNode;
+  /** Smaller row (Places to Go). */
+  compact?: boolean;
 };
 
 const SWIPE = 80;
@@ -46,6 +49,7 @@ export function ReminderRow(props: Props) {
   const { r, categories, showCategory, open, onOpen, onPatch } = props;
   const [picking, setPicking] = useState(false);
   const [snoozing, setSnoozing] = useState(false);
+  const [about, setAbout] = useState(false);
   const [dx, setDx] = useState(0);
   const start = useRef<{ x: number; y: number; active: boolean } | null>(null);
 
@@ -56,6 +60,9 @@ export function ReminderRow(props: Props) {
   const stepsDone = steps.filter((s) => s.completedAt).length;
   const cat = categories.find((c) => c.id === r.categoryId) ?? null;
   const overdue = !done && isOverdue(r.dueAt, r.allDay);
+  // Books, movies and shows: a cover and an About button.
+  const mediaHead = splitMediaNotes(r.notes).head;
+  const isMedia = !!mediaHead || !!mediaKindOf(cat) || !!r.cover;
   // Offer snooze once something is due, about to be due, or counting down.
   const canSnooze =
     !done && !!r.dueAt && (overdue || hasActiveTimer(r) || (!r.allDay && +new Date(r.dueAt) - Date.now() < 60 * 60_000));
@@ -103,7 +110,7 @@ export function ReminderRow(props: Props) {
         className={`relative rounded-xl bg-white dark:bg-[#13233a] ${dx ? "" : "transition-transform"}`}
       >
         {overdue && <span className="absolute inset-y-1.5 left-0 w-1 rounded-full bg-[#e4572e]" aria-hidden />}
-        <div className="group flex items-start gap-3 px-2.5 py-2">
+        <div className={`group flex items-start gap-3 px-2.5 ${props.compact ? "py-1" : "py-2"}`}>
           {props.handle && <span className="-ml-2 -mr-2 mt-0.5">{props.handle}</span>}
           <button
             onClick={() => onPatch({ completed: !done })}
@@ -118,8 +125,14 @@ export function ReminderRow(props: Props) {
               </svg>
             )}
           </button>
+          {r.cover && (
+            <button onClick={() => setAbout(true)} aria-label={`About ${r.title}`} className="shrink-0">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={r.cover} alt="" loading="lazy" className="h-12 w-8 rounded object-cover shadow-sm ring-1 ring-black/10 dark:ring-white/10" />
+            </button>
+          )}
           <button className="min-w-0 flex-1 text-left" onClick={() => onOpen(!open)}>
-            <div className={`text-[15px] leading-snug ${done ? "text-neutral-400 line-through" : ""}`}>
+            <div className={`${props.compact ? "text-sm" : "text-[15px]"} leading-snug ${done ? "text-neutral-400 line-through" : ""}`}>
               {r.title}
               {overdue && <span className="ml-2 rounded-full bg-[#e4572e] px-1.5 py-px align-middle text-[10px] font-bold uppercase tracking-wide text-white">Due</span>}
             </div>
@@ -130,7 +143,16 @@ export function ReminderRow(props: Props) {
               </div>
             )}
           </button>
-          {!!r.photos?.length && !open && (
+          {isMedia && !done && (
+            <button
+              onClick={() => setAbout(true)}
+              className="mt-0.5 shrink-0 rounded-full bg-teal-50 px-2 py-0.5 text-xs font-semibold text-teal-700 hover:bg-teal-100 dark:bg-teal-950 dark:text-teal-300"
+            >
+              About
+            </button>
+          )}
+          {about && <AboutModal r={r} onClose={() => setAbout(false)} onCover={(cover) => !r.cover && onPatch({ cover })} />}
+          {!!r.photos?.length && !open && !r.cover && (
             <button onClick={() => onOpen(true)} aria-label="Show photos">
               <PhotoThumb photo={r.photos[0]} count={r.photos.length} />
             </button>
@@ -209,8 +231,15 @@ export function ReminderRow(props: Props) {
   );
 }
 
+/** Books show their author, movies and shows their year; null when it isn't one. */
+function mediaLine(notes: string): string | null {
+  const head = splitMediaNotes(notes).head;
+  if (!head) return null;
+  return head.kind === "book" ? (head.creator ? `by ${head.creator}` : "") : head.year ? String(head.year) : "";
+}
+
 function Meta({ r, kind, cat, catName, overdue }: { r: ReminderDTO; kind?: string; cat: CategoryDTO | null; catName: string; overdue: boolean }) {
-  if (!r.dueAt && !r.expiresOn && !cat && !r.nag && !r.alarm && !r.place && !r.spot && !r.url && !r.focused && r.source !== "email" && !r.notes) return null;
+  if (!r.dueAt && !r.expiresOn && !cat && !r.nag && !r.alarm && !r.place && !r.spot && !r.url && !r.cuisine && !r.focused && r.source !== "email" && !r.notes) return null;
   return (
     <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-neutral-500">
       {r.expiresOn && !r.completedAt ? (
@@ -227,6 +256,7 @@ function Meta({ r, kind, cat, catName, overdue }: { r: ReminderDTO; kind?: strin
       {r.place && (
         <span title={r.place.address}>📍 {r.place.on === "arrive" ? "Arriving at" : "Leaving"} {r.place.name}</span>
       )}
+      {r.cuisine && <span className="font-medium text-neutral-600 dark:text-neutral-300">🍽 {r.cuisine}</span>}
       {r.spot && (
         <a href={directionsUrl(r)} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="font-medium text-teal-700 hover:underline dark:text-teal-300" title={r.spot.address}>
           📍 Directions
@@ -268,7 +298,11 @@ function Meta({ r, kind, cat, catName, overdue }: { r: ReminderDTO; kind?: strin
           {catName}
         </span>
       )}
-      {notesPreview(r.notes) && <span className="max-w-[16rem] truncate text-neutral-400">{notesPreview(r.notes)}</span>}
+      {mediaLine(r.notes) !== null ? (
+        mediaLine(r.notes) && <span className="font-medium text-neutral-600 dark:text-neutral-300">{mediaLine(r.notes)}</span>
+      ) : (
+        notesPreview(r.notes) && <span className="max-w-[16rem] truncate text-neutral-400">{notesPreview(r.notes)}</span>
+      )}
     </div>
   );
 }

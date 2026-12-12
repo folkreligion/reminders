@@ -18,14 +18,13 @@ import { MorningSummary } from "./Morning";
 import { catLabel, sectionsOf, treeOrder } from "@/lib/category-tree";
 import { todayLocal } from "./Kitchen";
 import { readText, recentMatches, shrinkImage, uploadPhoto } from "./photo-tools";
-import { QuickAdd } from "./QuickAdd";
 import { ReminderRow } from "./ReminderRow";
 import { GroupSheet, ReminderSheet, sameTime } from "./ReminderSheet";
 import { AddModal, InlineAdd, type AddTarget, type CreateFn } from "./AddModal";
 import { SortableList } from "./Sortable";
 import { toggleCollapsed, usePrefs } from "./prefs";
 import { isCollection } from "@/lib/types";
-import { applySort, SortMenu, useSort, type SortPrefs } from "./sorting";
+import { applySort, SortMenu, useLocalFlag, useSort, type SortPrefs } from "./sorting";
 
 const SIMPLE = ["home", "inbox", "today", "upcoming", "calendar", "logbook", "focus", "alarms", "places", "all"] as const;
 type View =
@@ -179,6 +178,9 @@ export default function App() {
   const currentCategory = view.kind === "category" ? catById.get(view.id) ?? null : null;
   const parentCategory = currentCategory?.parentId ? catById.get(currentCategory.parentId) ?? null : null;
   const sections = currentCategory ? sectionsOf(categories, currentCategory.id) : [];
+  // Places to Go: which section's pins the map shows, and grouping by cuisine.
+  const [mapShow, setMapShow] = useState("all");
+  const [byCuisine, setByCuisine] = useLocalFlag("anchor.placesByCuisine");
   // A category's page also shows what's in its sections.
   const familyIds = new Set([currentCategory?.id, ...sections.map((s) => s.id)].filter(Boolean) as string[]);
 
@@ -218,10 +220,6 @@ export default function App() {
     setTimeout(() => setOpenId(r.id), 0);
   }
 
-  async function add(text: string, categoryId: string | null, extra: { creator?: string } = {}) {
-    await create(text, categoryId, { creator: extra.creator });
-  }
-
   /** A recipe's ingredients onto the grocery list. */
   async function addToGroceries(items: string[]) {
     const groc = categories.find((c) => c.kind === "groceries" && !c.parentId);
@@ -245,7 +243,7 @@ export default function App() {
       setToast({ msg: `Couldn’t find “${r.title}” on the map`, action: { label: "Search", run: () => reveal(r) } });
       return;
     }
-    patch(r.id, { spot: hit.spot, ...(hit.website && !r.url ? { url: hit.website } : {}) });
+    patch(r.id, { spot: hit.spot, ...(hit.website && !r.url ? { url: hit.website } : {}), ...(hit.cuisine && !r.cuisine ? { cuisine: hit.cuisine } : {}) });
   }
 
   /** New reminder, then any settings the add form chose (alarm, nudge, focus, a hand-picked date). */
@@ -283,7 +281,7 @@ export default function App() {
       }
       status("Saving…");
       const blob = await shrinkImage(file);
-      const r = await api.add(text, dest, { title: sorted.title, notes: sorted.notes || undefined });
+      const r = await api.add(text, dest, { title: sorted.title, notes: sorted.notes || undefined, cover: sorted.cover ?? undefined });
       let photo: PhotoDTO;
       try {
         photo = await uploadPhoto(r.id, blob, ocr);
@@ -503,7 +501,6 @@ export default function App() {
           }
           categories={categories}
           countFor={(ids) => open.filter((r) => r.categoryId && ids.has(r.categoryId)).length}
-          quickAdd={<QuickAdd categories={categories} defaultCategory={null} onAdd={add} onAddPhoto={addPhoto} />}
           go={setView}
           onNewCategory={newCategory}
           onSummary={() => setSummaryOpen(true)}
@@ -685,24 +682,64 @@ export default function App() {
           {inline(fabTarget, "Add food, e.g. “milk exp 12/20”")}
         </>
       ) : currentCategory?.kind === "places" ? (
-        <>
-          <PlacesMap items={open.filter((r) => r.categoryId && familyIds.has(r.categoryId))} onOpen={(r) => setOpenId(r.id)} />
-          <List {...listProps} items={sorted(open.filter((r) => r.categoryId === currentCategory.id))} showCategory={false} empty={sections.length ? undefined : "No places yet."} />
-          {inline(fabTarget, sections.length ? `Add to ${currentCategory.name}` : "Add a place, e.g. “Blue Bottle Coffee Oakland”")}
-          {sections.map((s) => (
-            <div key={s.id} className="mt-3 border-t-2 border-black/10 pt-1 dark:border-white/10">
-              <SectionHead className="font-bold text-neutral-800 dark:text-neutral-200">
-                <button onClick={() => setView({ kind: "category", id: s.id })} className="inline-flex items-center gap-2 hover:underline">
-                  <CatIcon c={s} size={9} faded />
-                  {s.name}
+        (() => {
+          const all = open.filter((r) => r.categoryId && familyIds.has(r.categoryId));
+          const onMap = mapShow === "all" || !familyIds.has(mapShow) ? all : all.filter((r) => r.categoryId === mapShow);
+          // Restaurants and the like: grouped by the kind of food when asked.
+          const placeList = (items: ReminderDTO[], empty?: string) => {
+            if (!byCuisine || !items.length) return <List {...listProps} items={sorted(items)} showCategory={false} compact empty={empty} />;
+            const kinds = [...new Set(items.map((r) => r.cuisine ?? ""))].sort((a, b) => (!a ? 1 : !b ? -1 : a.localeCompare(b)));
+            return kinds.map((k) => (
+              <div key={k || "none"}>
+                <div className="px-2 pb-0.5 pt-2 text-[11px] font-bold uppercase tracking-wide text-neutral-400">{k || "No cuisine"}</div>
+                <List {...listProps} items={sorted(items.filter((r) => (r.cuisine ?? "") === k))} showCategory={false} compact />
+              </div>
+            ));
+          };
+          return (
+            <>
+              <div className="mb-2 flex flex-wrap items-center gap-1.5">
+                {sections.length > 0 && (
+                  <>
+                    <span className="mr-0.5 text-xs font-medium text-neutral-500">Map:</span>
+                    {[{ id: "all", name: "All" }, ...sections].map((s) => (
+                      <button
+                        key={s.id}
+                        onClick={() => setMapShow(s.id)}
+                        className={`rounded-full px-2.5 py-1 text-xs font-bold ${(mapShow === s.id || (s.id === "all" && !familyIds.has(mapShow))) ? "bg-teal-600 text-white" : "bg-white ring-1 ring-black/5 dark:bg-[#13233a] dark:ring-white/10"}`}
+                      >
+                        {s.name}
+                      </button>
+                    ))}
+                  </>
+                )}
+                <button
+                  onClick={() => setByCuisine(!byCuisine)}
+                  className={`ml-auto rounded-full px-2.5 py-1 text-xs font-bold ${byCuisine ? "bg-teal-600 text-white" : "bg-white ring-1 ring-black/5 dark:bg-[#13233a] dark:ring-white/10"}`}
+                  aria-pressed={byCuisine}
+                >
+                  🍽 By cuisine
                 </button>
-              </SectionHead>
-              <List {...listProps} items={sorted(open.filter((r) => r.categoryId === s.id))} showCategory={false} />
-              {inline({ categoryId: s.id }, `Add a place to ${s.name}`)}
-            </div>
-          ))}
-          {!currentCategory.parentId && <AddSection parent={currentCategory} onAdd={addSection} />}
-        </>
+              </div>
+              <PlacesMap items={onMap} onOpen={(r) => setOpenId(r.id)} />
+              {placeList(all.filter((r) => r.categoryId === currentCategory.id), sections.length ? undefined : "No places yet.")}
+              {inline(fabTarget, sections.length ? `Add to ${currentCategory.name}` : "Add a place, e.g. “Blue Bottle Coffee Oakland”")}
+              {sections.map((s) => (
+                <div key={s.id} className="mt-3 border-t-2 border-black/10 pt-1 dark:border-white/10">
+                  <SectionHead className="font-bold text-neutral-800 dark:text-neutral-200">
+                    <button onClick={() => setView({ kind: "category", id: s.id })} className="inline-flex items-center gap-2 hover:underline">
+                      <CatIcon c={s} size={9} faded />
+                      {s.name}
+                    </button>
+                  </SectionHead>
+                  {placeList(all.filter((r) => r.categoryId === s.id))}
+                  {inline({ categoryId: s.id }, `Add a place to ${s.name}`)}
+                </div>
+              ))}
+              {!currentCategory.parentId && <AddSection parent={currentCategory} onAdd={addSection} />}
+            </>
+          );
+        })()
       ) : currentCategory?.kind === "groceries" ? (
         <>
           {inline(fabTarget, "Add an item, e.g. “2 lbs chicken breast”")}
@@ -905,11 +942,6 @@ export default function App() {
 
         <div className="flex-1 overflow-y-auto px-3 pb-32 md:px-8">
           <div className="mx-auto max-w-2xl">
-            {view.kind !== "logbook" && view.kind !== "home" && view.kind !== "places" && (
-              <div className="mb-3 md:px-2">
-                <QuickAdd categories={categories} defaultCategory={currentCategory} onAdd={add} onAddPhoto={addPhoto} />
-              </div>
-            )}
             {loaded ? body : <p className="py-10 text-center text-sm text-neutral-400">Loading…</p>}
           </div>
         </div>
@@ -923,7 +955,7 @@ export default function App() {
         <PlusIcon width={26} height={26} />
       </button>
 
-      {adding && <AddModal target={adding} categories={categories} onClose={() => setAdding(null)} onCreate={create} />}
+      {adding && <AddModal target={adding} categories={categories} onClose={() => setAdding(null)} onCreate={create} onAddPhoto={addPhoto} />}
 
       {sheet && (() => {
         const r = reminders.find((x) => x.id === sheet.id);
@@ -1029,11 +1061,14 @@ function List({
   showCategory = true,
   empty,
   reorder,
+  compact,
 }: {
   items: ReminderDTO[];
   row: (r: ReminderDTO, showCategory: boolean) => RowProps;
   showCategory?: boolean;
   empty?: string;
+  /** Smaller rows (Places to Go). */
+  compact?: boolean;
   /** Set in "my order": drag handles, and the new order is saved. */
   reorder?: (ids: string[]) => void;
 }) {
@@ -1043,13 +1078,13 @@ function List({
         items={items}
         onReorder={reorder}
         className="divide-y divide-black/5 dark:divide-white/5"
-        render={(r, handle) => <ReminderRow {...row(r, showCategory)} handle={handle} />}
+        render={(r, handle) => <ReminderRow {...row(r, showCategory)} handle={handle} compact={compact} />}
       />
     );
   if (items.length)
     return (
       <ul className="divide-y divide-black/5 dark:divide-white/5">
-        {items.map((r) => <ReminderRow key={r.id} {...row(r, showCategory)} />)}
+        {items.map((r) => <ReminderRow key={r.id} {...row(r, showCategory)} compact={compact} />)}
       </ul>
     );
   return empty ? <p className="px-2 py-10 text-center text-sm text-neutral-400">{empty}</p> : null;
@@ -1217,10 +1252,8 @@ function Home({
   go,
   onNewCategory,
   onSummary,
-  quickAdd,
 }: {
   onSummary: () => void;
-  quickAdd: React.ReactNode;
   counts: Counts;
   calendar: React.ReactNode;
   categories: CategoryDTO[];
@@ -1247,7 +1280,6 @@ function Home({
           ☀️ Today’s summary
         </button>
       </div>
-      {quickAdd}
       <div className={card}>{calendar}</div>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {tiles.map((t) => (

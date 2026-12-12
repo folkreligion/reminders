@@ -49,8 +49,9 @@ struct CategoryMark: View {
     var size: CGFloat = 16
     var body: some View {
         let color = category.map { Color(hex: $0.color) } ?? .secondary
-        if let symbol = Icons.symbol(category?.icon) {
-            Image(systemName: symbol).font(.system(size: size, weight: .semibold)).foregroundStyle(color).frame(width: size + 8)
+        if let image = Icons.image(category?.icon) {
+            Image(image).renderingMode(.template).resizable().scaledToFit()
+                .frame(width: size + 2, height: size + 2).foregroundStyle(color).frame(width: size + 8)
         } else if category == nil {
             Image(systemName: "tray.fill").font(.system(size: size, weight: .semibold)).foregroundStyle(.secondary).frame(width: size + 8)
         } else {

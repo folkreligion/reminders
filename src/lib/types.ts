@@ -36,6 +36,10 @@ export type ReminderDTO = {
   url: string | null;
   /** Where it is on the map (Places to Go). */
   spot: Spot | null;
+  /** A book cover or movie poster. */
+  cover: string | null;
+  /** Restaurants: the kind of food. */
+  cuisine: string | null;
   createdAt: string;
   /** Only present when the server loaded them (the list does; most updates don't). */
   photos?: PhotoDTO[];

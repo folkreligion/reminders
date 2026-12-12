@@ -111,6 +111,10 @@ export const reminders = pgTable(
     url: text("url"),
     /** Where it is, for Places to Go (not a reminder trigger like `place`). */
     spot: jsonb("spot").$type<Spot>(),
+    /** A book cover or movie poster (image URL). */
+    cover: text("cover"),
+    /** Places to Go: what kind of food, e.g. "Thai". */
+    cuisine: text("cuisine"),
     createdAt: ts("created_at").notNull().defaultNow(),
     updatedAt: ts("updated_at").notNull().defaultNow(),
   },

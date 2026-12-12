@@ -66,6 +66,10 @@ struct Reminder: Codable, Identifiable, Hashable, Sendable {
     var url: String?
     /// Where it is on the map (Places to Go).
     var spot: Spot?
+    /// A book cover or movie poster.
+    var cover: String?
+    /// Restaurants: the kind of food ("Thai").
+    var cuisine: String?
     var createdAt: Date
 
     var isDone: Bool { completedAt != nil }

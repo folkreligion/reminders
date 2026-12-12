@@ -26,7 +26,6 @@ struct HomeView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     header
-                    QuickAddBar()
                     CalendarCard { day in path.append(ListFilter.day(day)) }
                     tiles
                     categoriesCard(collections: true)
@@ -88,7 +87,7 @@ struct HomeView: View {
         [
             Tile(filter: .today, title: "Today", icon: "sun.max.fill", color: Theme.amber),
             Tile(filter: .upcoming, title: "Upcoming", icon: "calendar", color: Theme.tide),
-            Tile(filter: .focus, title: "Focus", icon: "scope", color: Theme.coral),
+            Tile(filter: .focus, title: "Focus", icon: "star.fill", color: Theme.amber),
             Tile(filter: .alarms, title: "Alarms", icon: "alarm.fill", color: Color(hex: "#7c3aed")),
             Tile(filter: .places, title: "Places", icon: "mappin.and.ellipse", color: Theme.kelp),
             Tile(filter: .inbox, title: "Inbox", icon: "tray.fill", color: Color(hex: "#64748b")),

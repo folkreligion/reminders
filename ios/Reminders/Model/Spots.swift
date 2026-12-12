@@ -3,6 +3,13 @@ import MapKit
 
 /// Places to Go: finding a place on the map, and directions to it.
 enum Spots {
+    /// Kinds of food to pick from (the same list as the website).
+    static let cuisines = [
+        "American", "Bakery", "Barbecue", "Breakfast", "Burgers", "Cafe", "Chinese", "Dessert", "Ethiopian", "French", "Greek",
+        "Indian", "Italian", "Japanese", "Korean", "Mediterranean", "Mexican", "Middle Eastern", "Pizza", "Ramen", "Sandwiches",
+        "Seafood", "Spanish", "Steakhouse", "Sushi", "Tacos", "Thai", "Vegan", "Vegetarian", "Vietnamese",
+    ]
+
     struct Found { var spot: Spot; var website: String? }
 
     /// Apple Maps search for a place by name, near the places already saved.

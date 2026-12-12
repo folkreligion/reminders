@@ -1,4 +1,5 @@
 import SwiftUI
+import PhotosUI
 
 /// Adding a reminder: type it in plain English, and the date, time, alarm,
 /// nudge and place are all right there to set or adjust.
@@ -20,7 +21,14 @@ struct AddSheet: View {
     @State private var nudgeMinutes = 60
     @State private var place: Place?
     @State private var busy = false
+    @State private var photo: PhotosPickerItem?
     @FocusState private var typing: Bool
+
+    /// The list the sheet was opened from, and its sections, come first in the menu.
+    private var familyOf: String? {
+        guard let id = target.categoryId, let c = store.categories.first(where: { $0.id == id }) else { return nil }
+        return c.parentId ?? c.id
+    }
 
     private var category: Category? { categoryId.flatMap { id in store.categories.first { $0.id == id } } }
     private var allDayTime: String { store.me?.allDayTime ?? "09:00" }
@@ -29,11 +37,34 @@ struct AddSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Call mom Friday 5pm", text: $text, axis: .vertical)
-                        .font(.system(.title3, design: .rounded))
-                        .lineLimit(1...4)
-                        .focused($typing)
-                        .onChange(of: text) { _, t in detectDate(t) }
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        TextField(MediaKind(category) == nil ? "Call mom Friday 5pm" : "Title", text: $text, axis: .vertical)
+                            .font(.system(.title3, design: .rounded))
+                            .lineLimit(1...4)
+                            .focused($typing)
+                            .onChange(of: text) { _, t in detectDate(t) }
+                        // Which list, like the bar that used to sit at the top.
+                        CategoryMenu(categoryId: $categoryId, familyOf: familyOf)
+                        PhotosPicker(selection: $photo, matching: .images) {
+                            Image(systemName: "photo.badge.plus").foregroundStyle(Theme.tide).font(.title3)
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("Add from a photo or screenshot")
+                    }
+                    .onChange(of: photo) { _, item in
+                        guard let item else { return }
+                        photo = nil
+                        let typed = text
+                        let c = categoryId
+                        dismiss()
+                        Task {
+                            guard let data = try? await item.loadTransferable(type: Data.self), let img = UIImage(data: data) else {
+                                store.toast = "Couldn't open that photo"
+                                return
+                            }
+                            await store.addPhoto(img, text: typed, categoryId: c)
+                        }
+                    }
                     if let media = MediaKind(category) {
                         TextField(media.creatorLabel, text: $creator).textInputAutocapitalization(.words)
                     }
@@ -94,9 +125,8 @@ struct AddSheet: View {
 
                 PlaceSection(place: $place)
 
-                Section("Put it in") {
-                    TwoLevelChips(categoryId: $categoryId)
-                    Toggle(isOn: $focusTask) { Label("Focus task", systemImage: "scope") }.tint(Theme.coral)
+                Section {
+                    Toggle(isOn: $focusTask) { Label("Focus task", systemImage: "star.fill") }.tint(Theme.amber)
                 }
             }
             .scrollContentBackground(.hidden)

@@ -54,8 +54,8 @@ struct CategoryEditor: View {
                         .accessibilityLabel("No symbol")
                         ForEach(Icons.all, id: \.name) { item in
                             Button { icon = item.name } label: {
-                                Image(systemName: item.symbol)
-                                    .font(.system(size: 17, weight: .semibold))
+                                Image("cat-\(item.name)").renderingMode(.template).resizable().scaledToFit()
+                                    .frame(width: 20, height: 20)
                                     .foregroundStyle(Color(hex: color))
                                     .frame(width: 36, height: 36)
                                     .background(icon == item.name ? Color(hex: color).opacity(0.15) : .clear, in: RoundedRectangle(cornerRadius: 9))

@@ -26,7 +26,7 @@ export async function addScreenshot(
     if (root) categoryId = sectionTarget(cats, root.id, sorted.section);
   }
   const notes = [sorted.notes, o.notes].filter(Boolean).join("\n\n") || undefined;
-  const r = await createFromText(user, o.typed, { source: o.source, categoryId, title: sorted.title, notes });
+  const r = await createFromText(user, o.typed, { source: o.source, categoryId, title: sorted.title, notes, cover: sorted.cover ?? null });
   let photo: PhotoDTO | null = null;
   if (o.image) {
     try {

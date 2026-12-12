@@ -314,4 +314,11 @@ enum Icons {
         guard let name else { return nil }
         return all.first { $0.name == name }?.symbol
     }
+
+    /// The web's own drawing of the symbol (Lucide), in Assets.xcassets/Icons,
+    /// so a category looks exactly the same on the phone and the website.
+    static func image(_ name: String?) -> String? {
+        guard let name, all.contains(where: { $0.name == name }) else { return nil }
+        return "cat-\(name)"
+    }
 }

@@ -1,66 +1,6 @@
 import SwiftUI
 import PhotosUI
 
-/// The add bar at the top of Home: type and press return. The menu at its right end picks the list.
-struct QuickAddBar: View {
-    var familyOf: String? = nil
-    var defaultCategory: String? = nil
-    @Environment(Store.self) private var store
-    @Environment(Router.self) private var router
-    @State private var text = ""
-    @State private var categoryId: String?
-    @State private var photo: PhotosPickerItem?
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "plus.circle.fill").foregroundStyle(Theme.tide).font(.title3)
-            TextField("Add a reminder… “call mom 6pm”", text: $text)
-                .focused($focused)
-                .submitLabel(.done)
-                .onSubmit(add)
-            CategoryMenu(categoryId: $categoryId, familyOf: familyOf)
-            PhotosPicker(selection: $photo, matching: .images) {
-                Image(systemName: "photo.badge.plus").foregroundStyle(Theme.tide)
-            }
-            .buttonStyle(.borderless)
-            .accessibilityLabel("Add from a photo or screenshot")
-            .onChange(of: photo) { _, item in
-                guard let item else { return }
-                photo = nil
-                let typed = text
-                text = ""
-                let c = categoryId
-                Task {
-                    guard let data = try? await item.loadTransferable(type: Data.self), let img = UIImage(data: data) else {
-                        store.toast = "Couldn't open that photo"
-                        return
-                    }
-                    await store.addPhoto(img, text: typed, categoryId: c)
-                }
-            }
-            Button {
-                router.adding = AddTarget(categoryId: categoryId, text: text)
-                text = ""
-            } label: { Image(systemName: "slider.horizontal.3").foregroundStyle(Theme.tide) }
-            .buttonStyle(.borderless)
-            .accessibilityLabel("More options")
-        }
-        .padding(.horizontal, 12).padding(.vertical, 10)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.line))
-        .onAppear { categoryId = defaultCategory }
-    }
-
-    private func add() {
-        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty else { return }
-        text = ""
-        let c = categoryId
-        Task { await store.add(t, categoryId: c) }
-    }
-}
-
 /// A compact menu of where a reminder goes: main categories, each opening its sections.
 /// With `familyOf`, just that category and its sections.
 struct CategoryMenu: View {
@@ -86,7 +26,7 @@ struct CategoryMenu: View {
                                 Menu {
                                     item(c, label: "\(c.name) (main)")
                                     ForEach(secs) { item($0) }
-                                } label: { Label(c.name, systemImage: Icons.symbol(c.icon) ?? "circle.fill") }
+                                } label: { CategoryLabel(text: c.name, category: c) }
                             }
                         }
                     }
@@ -108,7 +48,11 @@ struct CategoryMenu: View {
 
     private func item(_ c: Category, label: String? = nil) -> some View {
         Button { categoryId = c.id } label: {
-            Label(label ?? c.name, systemImage: categoryId == c.id ? "checkmark" : (Icons.symbol(c.icon) ?? "circle.fill"))
+            if categoryId == c.id {
+                Label(label ?? c.name, systemImage: "checkmark")
+            } else {
+                CategoryLabel(text: label ?? c.name, category: c)
+            }
         }
     }
 }
@@ -214,5 +158,18 @@ struct CategoryOrderView: View {
         var ids = list.map(\.id)
         ids.move(fromOffsets: from, toOffset: to)
         Task { await store.reorder("categories", ids: ids) }
+    }
+}
+
+/// A menu item with the category's own symbol (the same drawing as on the web).
+struct CategoryLabel: View {
+    let text: String
+    let category: Category
+    var body: some View {
+        if let image = Icons.image(category.icon) {
+            Label(text, image: image)
+        } else {
+            Label(text, systemImage: "circle.fill")
+        }
     }
 }

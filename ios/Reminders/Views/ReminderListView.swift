@@ -10,6 +10,9 @@ struct ReminderListView: View {
     /// Tabs layout: which section is showing ("all", the category itself, or a section id).
     @State private var tab = "all"
     @State private var editMode: EditMode = .inactive
+    /// Places to Go: which section's pins the map shows, and grouping by cuisine.
+    @State private var mapShow = "all"
+    @AppStorage("anchor.placesByCuisine") private var byCuisine = false
 
     private var category: Category? {
         if case .category(let id) = filter { return store.categories.first { $0.id == id } }
@@ -55,31 +58,51 @@ struct ReminderListView: View {
     var body: some View {
         let items = filter == .completed ? store.items(filter) : sort.apply(store.items(filter)) { store.categories.label(for: $0) }
         List {
-            if let category {
-                Section {
-                    QuickAddBar(familyOf: category.parentId ?? category.id, defaultCategory: category.id)
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(Color.clear)
-                }
-            }
             if let category, category.kind == "places" {
+                let sections = store.categories.sections(of: category.id)
+                let showing = sections.contains { $0.id == mapShow } ? mapShow : "all"
                 Section {
-                    PlacesMapView(items: items)
+                    HStack(spacing: 6) {
+                        if !sections.isEmpty {
+                            Menu {
+                                Picker("Show on the map", selection: $mapShow) {
+                                    Text("All").tag("all")
+                                    ForEach(sections) { Text($0.name).tag($0.id) }
+                                }
+                            } label: {
+                                Label(showing == "all" ? "Map: All" : "Map: \(sections.first { $0.id == showing }?.name ?? "")", systemImage: "map")
+                                    .font(.caption.weight(.bold))
+                                    .padding(.horizontal, 10).padding(.vertical, 6)
+                                    .background(Theme.tide.opacity(0.12), in: Capsule())
+                            }
+                        }
+                        Spacer()
+                        Button { byCuisine.toggle() } label: {
+                            Label("By cuisine", systemImage: "fork.knife")
+                                .font(.caption.weight(.bold))
+                                .padding(.horizontal, 10).padding(.vertical, 6)
+                                .background(byCuisine ? Theme.tide : Theme.tide.opacity(0.12), in: Capsule())
+                                .foregroundStyle(byCuisine ? .white : Theme.tide)
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+                    PlacesMapView(items: showing == "all" ? items : items.filter { $0.categoryId == showing })
                         .frame(height: 260)
                         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                         .listRowInsets(EdgeInsets())
                         .listRowBackground(Color.clear)
                 }
-                let sections = store.categories.sections(of: category.id)
                 Section {
                     if items.isEmpty { Text("Add a place, like “Blue Bottle Coffee Oakland”. It's found on the map for you.").foregroundStyle(.secondary) }
-                    rows(sections.isEmpty ? items : items.filter { $0.categoryId == category.id })
+                    placeRows(sections.isEmpty ? items : items.filter { $0.categoryId == category.id })
                     InlineAdd(categoryId: category.id, placeholder: sections.isEmpty ? "Add a place" : "Add to \(category.name)")
                 }
                 // Sections, e.g. Restaurants, Parks, Day trips: all on the map above.
                 ForEach(sections) { s in
                     Section {
-                        rows(items.filter { $0.categoryId == s.id })
+                        placeRows(items.filter { $0.categoryId == s.id })
                         InlineAdd(categoryId: s.id, placeholder: "Add a place to \(s.name)")
                     } header: {
                         HStack(spacing: 6) {
@@ -262,9 +285,24 @@ struct ReminderListView: View {
     }
 
     @ViewBuilder
-    private func rows(_ list: [Reminder]) -> some View {
+    /// Places: smaller rows, grouped by cuisine when that's turned on.
+    @ViewBuilder private func placeRows(_ list: [Reminder]) -> some View {
+        if byCuisine {
+            let kinds = Array(Set(list.map { $0.cuisine ?? "" })).sorted { a, b in a.isEmpty ? false : b.isEmpty ? true : a < b }
+            ForEach(kinds, id: \.self) { k in
+                Text(k.isEmpty ? "No cuisine" : k)
+                    .font(.caption2.weight(.heavy)).textCase(.uppercase).foregroundStyle(.secondary)
+                    .listRowBackground(Color.clear)
+                rows(list.filter { ($0.cuisine ?? "") == k }, compact: true)
+            }
+        } else {
+            rows(list, compact: true)
+        }
+    }
+
+    private func rows(_ list: [Reminder], compact: Bool = false) -> some View {
         ForEach(list) { r in
-            ReminderRow(reminder: r, showCategory: category == nil)
+            ReminderRow(reminder: r, showCategory: category == nil, compact: compact)
                 .contentShape(Rectangle())
                 .onTapGesture { router.editing = EditTarget(id: r.id) }
                 // Swipe right: done. Swipe left: delete.
@@ -300,7 +338,7 @@ struct RowMenu: View {
 
     var body: some View {
         Button(r.isDone ? "Not done" : "Mark done", systemImage: "checkmark") { Task { await store.complete(r, !r.isDone) } }
-        Button(r.focused ? "Remove from Focus" : "Add to Focus", systemImage: r.focused ? "scope" : "scope") {
+        Button(r.focused ? "Remove from Focus" : "Add to Focus", systemImage: r.focused ? "star.slash" : "star") {
             Task { await store.update(r.id, ["focused": !r.focused]) }
         }
         if !r.isDone {
@@ -345,26 +383,37 @@ struct InlineAdd: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: "plus")
-                .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(Theme.tide)
-                .frame(width: 24, height: 24)
-                .background(Theme.tide.opacity(0.12), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            // Tapping + adds what's typed, or starts typing.
+            Button {
+                if text.trimmingCharacters(in: .whitespaces).isEmpty { focused = true } else { add() }
+            } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 22, height: 22)
+                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [3])).foregroundStyle(.tertiary))
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(text.isEmpty ? placeholder : "Add")
             TextField(placeholder, text: $text)
+                .font(.subheadline)
                 .focused($focused)
                 .submitLabel(.next)
                 .onSubmit(add)
-            Button {
-                var t = target
-                t.text = text
-                text = ""
-                router.adding = t
-            } label: {
-                Image(systemName: "slider.horizontal.3").foregroundStyle(Theme.tide)
+            if focused || !text.isEmpty {
+                Button {
+                    var t = target
+                    t.text = text
+                    text = ""
+                    router.adding = t
+                } label: {
+                    Image(systemName: "slider.horizontal.3").foregroundStyle(.secondary)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("More options: date, alarm, place")
             }
-            .buttonStyle(.borderless)
-            .accessibilityLabel("More options: date, alarm, place")
         }
+        .opacity(focused || !text.isEmpty ? 1 : 0.6)
     }
 
     private func add() {
@@ -380,8 +429,19 @@ struct InlineAdd: View {
 struct ReminderRow: View {
     let reminder: Reminder
     var showCategory = true
+    /// Smaller (Places to Go).
+    var compact = false
     @Environment(Store.self) private var store
     @Environment(\.openURL) private var openURL
+    @State private var showingAbout = false
+
+    /// Books, movies and shows get a cover and an About button.
+    private var isMedia: Bool {
+        let r = reminder
+        if MediaHead(notes: r.notes) != nil || r.cover != nil { return true }
+        guard let c = store.categories.first(where: { $0.id == r.categoryId }), c.kind == "media" else { return false }
+        return c.name.range(of: #"\b(books?|read|novels?|movies?|films?|tv|shows?|series)\b"#, options: [.regularExpression, .caseInsensitive]) != nil
+    }
 
     var body: some View {
         let r = reminder
@@ -393,11 +453,21 @@ struct ReminderRow: View {
             .buttonStyle(.plain)
             .accessibilityLabel(r.isDone ? "Mark not done" : "Mark done")
 
+            if let c = r.cover, let u = URL(string: c) {
+                Button { showingAbout = true } label: {
+                    AsyncImage(url: u) { img in img.resizable().scaledToFill() } placeholder: { Color.secondary.opacity(0.15) }
+                        .frame(width: 32, height: 48)
+                        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("About \(r.title)")
+            }
+
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    if r.focused && !r.isDone { Image(systemName: "scope").foregroundStyle(Theme.coral).font(.caption.weight(.bold)) }
+                    if r.focused && !r.isDone { Image(systemName: "star.fill").foregroundStyle(Theme.amber).font(.caption.weight(.bold)) }
                     Text(r.title)
-                        .font(.system(.body, design: .rounded, weight: hot ? .semibold : .regular))
+                        .font(.system(compact ? .subheadline : .body, design: .rounded, weight: hot ? .semibold : .regular))
                         .strikethrough(r.isDone)
                         .foregroundStyle(r.isDone ? .secondary : .primary)
                 }
@@ -411,13 +481,22 @@ struct ReminderRow: View {
                 }
             }
             Spacer(minLength: 0)
+            if isMedia && !r.isDone {
+                Button("About") { showingAbout = true }
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(Theme.tide.opacity(0.12), in: Capsule())
+                    .foregroundStyle(Theme.tide)
+                    .buttonStyle(.borderless)
+            }
             if hot {
                 Text("Due").font(.caption2.weight(.bold)).foregroundStyle(.white)
                     .padding(.horizontal, 7).padding(.vertical, 3)
                     .background(Theme.coral, in: Capsule())
             }
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, compact ? 0 : 2)
+        .sheet(isPresented: $showingAbout) { AboutView(reminder: r) }
         .listRowBackground(
             HStack(spacing: 0) {
                 if hot { Theme.coral.frame(width: 4) }
@@ -442,6 +521,10 @@ struct ReminderRow: View {
                     .buttonStyle(.borderless).foregroundStyle(Theme.tide)
             }
             if let e = r.expiresOn { Text("Expires \(e)") }
+            if let c = r.cuisine { Label(c, systemImage: "fork.knife").foregroundStyle(.primary.opacity(0.75)) }
+            if let line = MediaHead(notes: r.notes)?.rowLine {
+                Text(line).fontWeight(.medium).foregroundStyle(.primary.opacity(0.75)).lineLimit(1)
+            }
             if showCategory, r.categoryId != nil {
                 let c = store.categories.first { $0.id == r.categoryId }
                 HStack(spacing: 2) {

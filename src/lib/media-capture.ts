@@ -92,6 +92,8 @@ export type Sorted = {
   links: Link[];
   /** The main link, saved on the reminder. */
   url: string | null;
+  /** A book cover or movie poster. */
+  cover?: string | null;
   /** Book/movie/show matches, for "Not it?". */
   matches: Suggestion[];
 };
@@ -107,7 +109,7 @@ type Fetch = typeof fetch;
 export async function sortScreenshot(text: string, f: Fetch = fetch): Promise<Sorted> {
   const matches = text ? await lookupScreenshot(text, f).catch(() => []) : [];
   const m = matches[0];
-  if (m) return { section: m.kind, title: m.title, notes: matchNotes(m), links: m.links, url: m.url, matches };
+  if (m) return { section: m.kind, title: m.title, notes: matchNotes(m), links: m.links, url: m.url || null, cover: m.cover, matches };
   const title = candidateLines(text)[0] ?? "Screenshot";
   const site = siteIn(text);
   if (looksLikeShopping(text)) {

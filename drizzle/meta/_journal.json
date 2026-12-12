@@ -92,6 +92,13 @@
       "when": 1797011461546,
       "tag": "0012_places_spot",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797087342898,
+      "tag": "0013_media_cover_cuisine",
+      "breakpoints": true
     }
   ]
 }

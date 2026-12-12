@@ -28,9 +28,9 @@ struct ReminderEditor: View {
                     Button {
                         draft?.focused.toggle()
                     } label: {
-                        Label(draft?.focused == true ? "Focus task" : "Add to Focus", systemImage: "scope")
+                        Label(draft?.focused == true ? "Focus task" : "Add to Focus", systemImage: draft?.focused == true ? "star.fill" : "star")
                             .labelStyle(.titleAndIcon)
-                            .foregroundStyle(draft?.focused == true ? Theme.coral : .secondary)
+                            .foregroundStyle(draft?.focused == true ? Theme.amber : .secondary)
                     }
                 }
             }
@@ -251,6 +251,7 @@ struct ReminderEditor: View {
         if d.focused != o.focused { f["focused"] = d.focused }
         if d.categoryId != o.categoryId { f["categoryId"] = d.categoryId ?? NSNull() }
         if d.spot != o.spot { f["spot"] = d.spot?.json ?? NSNull() }
+        if d.cuisine != o.cuisine { f["cuisine"] = d.cuisine ?? NSNull() }
         if d.url != o.url {
             // "example.com/pasta" works as a link too.
             f["url"] = d.url.map { $0.hasPrefix("http://") || $0.hasPrefix("https://") ? $0 : "https://\($0)" } ?? NSNull()
@@ -386,6 +387,20 @@ struct SpotSection: View {
                 if r.spot != nil {
                     Button("Remove location", systemImage: "xmark.circle", role: .destructive) { r.spot = nil }
                 }
+            }
+            HStack {
+                TextField("Cuisine (for restaurants)", text: Binding(
+                    get: { r.cuisine ?? "" },
+                    set: { v in
+                        let t = v.trimmingCharacters(in: .whitespaces)
+                        r.cuisine = t.isEmpty ? nil : t
+                    }
+                ))
+                .textInputAutocapitalization(.words)
+                Menu {
+                    ForEach(Spots.cuisines, id: \.self) { c in Button(c) { r.cuisine = c } }
+                } label: { Image(systemName: "fork.knife.circle") }
+                .accessibilityLabel("Pick a cuisine")
             }
             TextField("Website", text: Binding(
                 get: { r.url ?? "" },

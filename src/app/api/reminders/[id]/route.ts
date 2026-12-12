@@ -32,6 +32,8 @@ const Patch = z
     position: z.number().finite(),
     parentId: z.string().uuid().nullable(),
     url: z.string().max(2000).nullable(),
+    cover: z.string().url().max(2000).nullable(),
+    cuisine: z.string().max(60).nullable(),
     spot: z
       .object({
         name: z.string().trim().min(1).max(200),
