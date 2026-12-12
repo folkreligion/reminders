@@ -24,11 +24,11 @@ struct MediaMatch: Codable, Hashable, Identifiable, Sendable {
     var json: [String: Any] {
         [
             "title": title,
-            "creator": creator ?? NSNull(),
-            "year": year ?? NSNull(),
+            "creator": (creator as Any?) ?? NSNull(),
+            "year": (year as Any?) ?? NSNull(),
             "kind": kind,
-            "cover": cover ?? NSNull(),
-            "release": release ?? NSNull(),
+            "cover": (cover as Any?) ?? NSNull(),
+            "release": (release as Any?) ?? NSNull(),
             "links": links.map { ["label": $0.label, "url": $0.url] },
         ]
     }
@@ -94,7 +94,7 @@ extension Store {
     func addMedia(_ m: MediaMatch, categoryId: String?) async -> Reminder? {
         do {
             let r = try await API.get(Reminder.self, "/api/reminders", method: "POST",
-                                      body: ["text": "", "title": m.title, "categoryId": categoryId ?? NSNull(), "media": m.json])
+                                      body: ["text": "", "title": m.title, "categoryId": (categoryId as Any?) ?? NSNull(), "media": m.json] as [String: Any])
             reminders.append(r)
             return r
         } catch {
@@ -106,7 +106,7 @@ extension Store {
     /// Added as typed, without looking it up.
     @discardableResult
     func addMediaAsTyped(_ title: String, creator: String, categoryId: String?) async -> Reminder? {
-        var body: [String: Any] = ["text": title, "categoryId": categoryId ?? NSNull(), "exact": true]
+        var body: [String: Any] = ["text": title, "categoryId": (categoryId as Any?) ?? NSNull(), "exact": true]
         if !creator.isEmpty { body["creator"] = creator }
         do {
             let r = try await API.get(Reminder.self, "/api/reminders", method: "POST", body: body)
@@ -138,7 +138,7 @@ extension Store {
         toast = "Reading the page…"
         do {
             let res = try await API.get(ShareResult.self, "/api/reminders/share", method: "POST",
-                                        body: ["url": url, "text": "", "categoryId": categoryId ?? NSNull()])
+                                        body: ["url": url, "text": "", "categoryId": (categoryId as Any?) ?? NSNull()] as [String: Any])
             reminders.append(res.reminder)
             toastLinks = Array(res.links.prefix(4))
             toast = "Added “\(res.reminder.title)” to \(res.place)" + (res.detail.map { " · \($0)" } ?? "")
