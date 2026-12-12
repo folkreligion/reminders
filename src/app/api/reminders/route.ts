@@ -35,6 +35,8 @@ const Body = z.object({
   media: MediaPick.optional(),
   // Add the title as typed: don't look it up.
   exact: z.boolean().optional(),
+  // A movie's release day (from a photo's match): one still to come gets a reminder that day.
+  release: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 });
 
 export const POST = handler(async (req: Request) => {
@@ -43,6 +45,7 @@ export const POST = handler(async (req: Request) => {
   if (!parsed.success || (!parsed.data.text && !parsed.data.title)) throw new HttpError(400, "Type something to remind you about");
   let { notes, cover, title } = parsed.data;
   let url: string | undefined;
+  let release: string | null = parsed.data.release ?? null;
   const m = parsed.data.media;
   if (m) {
     // Its Wikipedia, IMDb and Spotify pages too (a slow source doesn't hold it up).
@@ -51,6 +54,7 @@ export const POST = handler(async (req: Request) => {
     notes = [matchNotes(done), notes].filter(Boolean).join("\n\n");
     cover = done.cover ?? cover;
     url = done.links[0]?.url;
+    release = ("release" in done ? done.release : null) ?? m.release ?? null;
   }
   const r = await createFromText(u, m ? "" : parsed.data.text, {
     categoryId: parsed.data.categoryId ?? null,
@@ -62,6 +66,7 @@ export const POST = handler(async (req: Request) => {
     cover,
     url,
     exact: parsed.data.exact,
+    release,
   }).catch((e: Error) => {
     if (["Unknown category", "Unknown reminder", "Nothing to add"].includes(e.message)) throw new HttpError(400, e.message);
     throw e;

@@ -314,7 +314,7 @@ export default function App() {
       }
       status("Saving…");
       const blob = await shrinkImage(file);
-      const r = await api.add(text, dest, { title: sorted.title, notes: sorted.notes || undefined, cover: sorted.cover ?? undefined });
+      const r = await api.add(text, dest, { title: sorted.title, notes: sorted.notes || undefined, cover: sorted.cover ?? undefined, release: m?.release ?? undefined });
       let photo: PhotoDTO;
       try {
         photo = await uploadPhoto(r.id, blob, ocr);

@@ -143,7 +143,8 @@ struct MediaHead {
         switch kind {
         case "book": return creator.map { "by \($0)" }
         case "music": return [creator, year.map(String.init)].compactMap { $0 }.joined(separator: " · ")
-        default: return year.map(String.init)
+        // Movies and shows: the year and the director.
+        default: return [year.map(String.init), creator].compactMap { $0 }.joined(separator: " · ")
         }
     }
 }

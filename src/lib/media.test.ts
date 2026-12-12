@@ -117,3 +117,29 @@ test("shared links: which pages are books, movies, shows and albums", async () =
   assert.deepEqual(mediaFromPage("https://en.wikipedia.org/wiki/Dune_(novel)", meta("Dune (novel) - Wikipedia")), { kind: "book", title: "Dune", creator: null });
   assert.equal(mediaFromPage("https://www.nytimes.com/2026/01/01/a.html", meta("A news story")), null);
 });
+
+test("a movie not out yet: its release day, at the all-day time", async () => {
+  const { upcomingDay } = await import("./release");
+  const u = { timezone: "America/New_York", allDayTime: "09:00" };
+  const now = new Date("2026-12-12T15:00:00Z");
+  assert.equal(upcomingDay("2026-12-18", u, now)?.toISOString(), "2026-12-18T14:00:00.000Z");
+  assert.equal(upcomingDay("2026-12-12", u, now), null);
+  assert.equal(upcomingDay("2025-03-01", u, now), null);
+});
+
+test("a picked upcoming movie gets its release day from Wikidata", async () => {
+  const thisYear = new Date().getUTCFullYear();
+  const f = ((input: string | URL | Request) => {
+    const url = new URL(String(input));
+    if (url.hostname === "www.wikidata.org" && url.searchParams.get("property") === "P577")
+      return Promise.resolve(Response.json({ claims: { P577: [
+        { mainsnak: { datavalue: { value: { time: `+${thisYear + 1}-05-01T00:00:00Z`, precision: 11 } } } },
+        { mainsnak: { datavalue: { value: { time: `+${thisYear + 1}-04-24T00:00:00Z`, precision: 11 } } } },
+      ] } }));
+    if (url.hostname === "en.wikipedia.org")
+      return Promise.resolve(Response.json({ query: { pages: [{ index: 1, title: "Future Film (film)", description: `${thisYear + 1} film by Someone`, pageprops: { wikibase_item: "Q9" } }] } }));
+    return Promise.resolve(Response.json({}));
+  }) as typeof fetch;
+  const done = await completeMedia({ title: "Future Film", creator: "Someone", year: thisYear + 1, kind: "movie", cover: null, links: [] }, f);
+  assert.equal(done.release, `${thisYear + 1}-04-24`);
+});

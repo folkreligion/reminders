@@ -9,6 +9,7 @@ import { parseHHMM, parseReminder } from "./parse";
 import { TZDate } from "@date-fns/tz";
 import { nextOccurrence, type Recurrence } from "./recurrence";
 import { normalizeAlerts, pruneTimes } from "./alerts";
+import { upcomingDay } from "./release";
 import type { CategoryDTO, PhotoDTO, Place, ReminderDTO, Spot } from "./types";
 
 const { reminders, categories } = schema;
@@ -216,7 +217,7 @@ export async function resolveCategoryTag(userId: string, tag: string, contextId?
 export async function createFromText(
   user: User,
   text: string,
-  opts: { source?: string; categoryId?: string | null; notes?: string; title?: string; creator?: string; day?: string; parentId?: string | null; cover?: string | null; url?: string | null; exact?: boolean } = {},
+  opts: { source?: string; categoryId?: string | null; notes?: string; title?: string; creator?: string; day?: string; parentId?: string | null; cover?: string | null; url?: string | null; exact?: boolean; release?: string | null } = {},
 ) {
   const parsed = parseReminder(text, { timezone: user.timezone, allDayTime: user.allDayTime });
   // No date typed, but added from a day's list: that day, as an all-day reminder.
@@ -255,6 +256,7 @@ export async function createFromText(
   // in its own box, keeps title and author apart.
   const media = mediaKindOf(category);
   let cover: string | null = opts.cover ?? null;
+  let release: string | null = opts.release ?? null;
   if (ownTitle && !notes && (media || opts.creator?.trim())) {
     const m = mediaFromTyped(title, media ?? "book", opts.creator);
     if (m) ({ title, notes } = m);
@@ -269,6 +271,16 @@ export async function createFromText(
       if (similarity(found.title, title) >= 0.9) title = found.title;
       notes = matchNotes({ ...found, creator: creator ?? found.creator });
       cover = found.cover;
+      release ??= found.release ?? null;
+    }
+  }
+  // A movie that isn't out yet: an all-day reminder on the day it comes out
+  // (unless a date was typed).
+  if (release && !parsed.dueAt && !kitchen) {
+    const day = upcomingDay(release, user);
+    if (day) {
+      parsed.dueAt = day;
+      parsed.allDay = true;
     }
   }
   // Daily: shows up every day until you take it off the list.

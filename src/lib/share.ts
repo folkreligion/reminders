@@ -64,6 +64,7 @@ export async function addShared(user: User, o: { url: string | null; text: strin
       notes: matchNotes({ ...s, creator: s.creator ?? media.creator, links }),
       cover: s.cover ?? meta.image,
       url: links[0]?.url ?? url,
+      release: found?.release ?? null,
     });
     return { r, where: where(r.categoryId), detail: describeSuggestion({ ...s, creator: s.creator ?? media.creator }), links };
   }

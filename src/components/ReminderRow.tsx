@@ -4,7 +4,9 @@ import { describeRecurrence } from "@/lib/recurrence";
 import type { CategoryDTO, PhotoDTO, ReminderDTO } from "@/lib/types";
 import type { Patch } from "./api";
 import { CategoryPicker } from "./CategoryPicker";
-import { dueLabel, isOverdue } from "./format";
+import { dueLabel, fromInputs, isOverdue } from "./format";
+import { format } from "date-fns";
+import { useAllDayTime } from "./prefs";
 import { BellIcon, FolderIcon, MailIcon, RepeatIcon, SnoozeIcon, TrashIcon } from "./Icons";
 import { PhotoPanel, PhotoThumb } from "./Photos";
 import { nudgeLabel, WhenSection } from "./WhenSection";
@@ -246,11 +248,14 @@ function MediaBody({ r, kind, done, overdue, catName, onOpen, onAbout }: {
   onAbout: () => void;
 }) {
   const head = splitMediaNotes(r.notes).head;
+  // Books: the author. Movies and shows: the year and director. Music: artist and year.
   const by =
     kind === "book" ? (head?.creator ? `by ${head.creator}` : "")
     : kind === "music" ? [head?.creator, head?.year].filter(Boolean).join(" · ")
-    : head?.year ? String(head.year) : "";
-  const line = [by, catName].filter(Boolean).join(" · ");
+    : [head?.year, head?.creator].filter(Boolean).join(" · ");
+  // A movie not out yet: the day it comes out.
+  const coming = r.dueAt && !done ? `${kind === "movie" ? "Out " : ""}${dueLabel(r.dueAt, r.allDay)}` : "";
+  const line = [by, coming, catName].filter(Boolean).join(" · ");
   const links = rowLinks(r).slice(0, 3);
   const chip = "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold leading-none";
   return (
@@ -364,6 +369,7 @@ function Meta({ r, kind, cat, catName, overdue }: { r: ReminderDTO; kind?: strin
 
 /** The cover, and "Find the right match": search the title again and pick. */
 function MatchBlock({ r, kind, creator, rest, onPatch }: { r: ReminderDTO; kind: Kind; creator: string; rest: string; onPatch: (p: Patch) => void }) {
+  const allDayTime = useAllDayTime();
   const [searching, setSearching] = useState(false);
   const [title, setTitle] = useState(r.title);
   const [who, setWho] = useState(creator);
@@ -379,6 +385,10 @@ function MatchBlock({ r, kind, creator, rest, onPatch }: { r: ReminderDTO; kind:
         notes: rest.trim() ? `${done.notes}\n\n${rest.trim()}` : done.notes,
         cover: done.media.cover,
         url: done.media.links[0]?.url ?? null,
+        // Not out yet: remind on the day it comes out (unless it has a date already).
+        ...(done.media.release && !r.dueAt && done.media.release > format(new Date(), "yyyy-MM-dd")
+          ? { dueAt: fromInputs(done.media.release, allDayTime), allDay: true }
+          : {}),
       });
       setSearching(false);
     } finally {

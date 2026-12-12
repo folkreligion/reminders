@@ -17,6 +17,8 @@ export type Suggestion = {
   links: Link[]; // e.g. Google Books and Wikipedia for a book
   cover: string | null; // book cover or movie poster
   score: number; // 0..~1.5, higher is a better match
+  /** A movie's release day (YYYY-MM-DD), when known: one still to come gets a reminder that day. */
+  release?: string | null;
 };
 
 export type Link = { label: string; url: string };
@@ -274,6 +276,7 @@ async function searchItunes(f: Fetch, q: string, kind: Kind): Promise<(Found & {
         kind,
         links: link ? [{ label: kind === "music" ? "Apple Music" : "Apple TV", url: https(link.split("?")[0])! }] : [],
         cover: bigArtwork(it.artworkUrl100),
+        release: kind === "movie" && /^\d{4}-\d{2}-\d{2}/.test(it.releaseDate ?? "") ? it.releaseDate!.slice(0, 10) : null,
         boost: 0.15,
         summary: it.longDescription,
       });
@@ -425,6 +428,7 @@ export async function searchMedia(title: string, kind: Kind, creator: string | n
       url: sortLinks(links)[0]?.url ?? "",
       cover,
       score: Math.round(s.score * 100) / 100,
+      release: list.find((x) => x.release)?.release ?? null,
     });
   }
   return out.sort((a, b) => b.score - a.score).slice(0, 8);
@@ -432,7 +436,7 @@ export async function searchMedia(title: string, kind: Kind, creator: string | n
 
 /** The one you picked: add its Wikipedia, IMDb and Spotify pages. */
 export async function completeMedia(s: Omit<Suggestion, "url" | "score"> & { score?: number }, f: Fetch = fetch): Promise<Suggestion> {
-  const found: Found = { title: s.title, creator: s.creator, year: s.year, kind: s.kind, links: s.links, cover: s.cover, boost: 0 };
+  const found: Found = { title: s.title, creator: s.creator, year: s.year, kind: s.kind, links: s.links, cover: s.cover, boost: 0, release: s.release ?? null };
   const done = await finish(found, [], s.score ?? 1, f);
   return { ...done, title: s.title };
 }
@@ -469,10 +473,14 @@ async function finish(s: Found, all: Found[], score: number, f: Fetch): Promise<
     }
   }
   const qid = s.wikidata ?? mates.find((x) => x.wikidata && family(x.kind) === family(s.kind))?.wikidata;
+  let release = s.release ?? mates.find((x) => x.release)?.release ?? null;
   if (s.kind === "movie" || s.kind === "show") {
     // Movies and shows: the IMDb page, via the Wikipedia article's Wikidata entry.
     const imdb = qid ? await wikidataValue(f, qid, "P345", /^tt\d+$/) : null;
     if (imdb) links.set("IMDb", `https://www.imdb.com/title/${imdb}/`);
+    // A recent or coming movie: the day it comes out.
+    const thisYear = new Date().getUTCFullYear();
+    if (s.kind === "movie" && !release && qid && (!year || year >= thisYear - 1)) release = await wikidataDay(f, qid, "P577");
   }
   if (s.kind === "music") {
     // The album (or band) on Spotify: its own page when Wikidata knows it, else Spotify's search for it.
@@ -499,7 +507,24 @@ async function finish(s: Found, all: Found[], score: number, f: Fetch): Promise<
     url: list[0]?.url ?? "",
     cover,
     score,
+    release,
   };
+}
+
+/** A date stored on a Wikidata entry (exact to the day), e.g. a film's release (P577): the earliest one. */
+async function wikidataDay(f: Fetch, qid: string, prop: string): Promise<string | null> {
+  if (!/^Q\d+$/.test(qid)) return null;
+  const url = `https://www.wikidata.org/w/api.php?action=wbgetclaims&entity=${qid}&property=${prop}&format=json&origin=*`;
+  const data = (await getJson(f, url, 4000)) as {
+    claims?: Record<string, { mainsnak?: { datavalue?: { value?: { time?: string; precision?: number } } } }[]>;
+  } | null;
+  const days = (data?.claims?.[prop] ?? [])
+    .map((c) => c.mainsnak?.datavalue?.value)
+    .filter((v) => v?.precision === 11 && v.time)
+    .map((v) => v!.time!.replace(/^\+/, "").slice(0, 10))
+    .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+    .sort();
+  return days[0] ?? null;
 }
 
 /** An id stored on a Wikidata entry: IMDb (P345), Spotify album (P2205) or artist (P1902). */

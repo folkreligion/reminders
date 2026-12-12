@@ -50,7 +50,7 @@ export const api = {
   add: (
     text: string,
     categoryId: string | null,
-    extra: { title?: string; notes?: string; creator?: string; day?: string; parentId?: string; cover?: string; media?: MediaPick; exact?: boolean } = {},
+    extra: { title?: string; notes?: string; creator?: string; day?: string; parentId?: string; cover?: string; media?: MediaPick; exact?: boolean; release?: string } = {},
   ) =>
     req<ReminderDTO>("/api/reminders", { method: "POST", body: JSON.stringify({ text, categoryId, ...extra }) }),
   update: (id: string, patch: Patch) =>

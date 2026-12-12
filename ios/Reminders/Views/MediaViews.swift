@@ -9,6 +9,8 @@ struct MediaMatch: Codable, Hashable, Identifiable, Sendable {
     var kind: String
     var links: [WebLink]
     var cover: String?
+    /// A movie's release day (YYYY-MM-DD), when known.
+    var release: String?
 
     var id: String { "\(kind)|\(title)|\(creator ?? "")|\(year ?? 0)|\(cover ?? "")" }
 
@@ -26,6 +28,7 @@ struct MediaMatch: Codable, Hashable, Identifiable, Sendable {
             "year": year ?? NSNull(),
             "kind": kind,
             "cover": cover ?? NSNull(),
+            "release": release ?? NSNull(),
             "links": links.map { ["label": $0.label, "url": $0.url] },
         ]
     }
@@ -198,7 +201,9 @@ struct MediaRowBody: View {
     var body: some View {
         let r = reminder
         let head = MediaHead(notes: r.notes)
-        let line = [head?.rowLine, category].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        // A movie not out yet: the day it comes out.
+        let coming = !r.isDone ? r.dueText.map { kind == .movie ? "Out \($0)" : $0 } : nil
+        let line = [head?.rowLine, coming, category].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
         let links = WebLink.forRow(url: r.url, notes: r.notes, kind: nil)
         HStack(alignment: .center, spacing: 12) {
             Button(action: onAbout) { CoverSlot(url: r.cover, kind: kind) }
@@ -496,6 +501,15 @@ struct MediaEditSection: View {
         }
     }
 
+    /// A release day still to come, at the all-day reminder time.
+    static func upcoming(_ release: String?, allDayTime: String) -> Date? {
+        guard let release, let d = DateFormatter.day.date(from: release) else { return nil }
+        let (h, m) = Alerts.parseHHMM(allDayTime) ?? (9, 0)
+        guard let at = Calendar.current.date(bySettingHour: h, minute: m, second: 0, of: d),
+              Calendar.current.startOfDay(for: d) > Calendar.current.startOfDay(for: Date()) else { return nil }
+        return at
+    }
+
     /// The picked match replaces the details and links; your own notes stay.
     private func apply(_ m: MediaMatch) async {
         let rest = MediaNotes(r.notes, fallback: kind).rest
@@ -505,6 +519,11 @@ struct MediaEditSection: View {
             r.notes = rest.isEmpty ? notes : "\(notes)\n\n\(rest)"
             r.cover = done.cover ?? r.cover
             if let first = done.links.first { r.url = first.url }
+            // Not out yet: an all-day reminder on the day it comes out (unless it has a date).
+            if r.dueAt == nil, let day = Self.upcoming(done.release, allDayTime: store.me?.allDayTime ?? "09:00") {
+                r.dueAt = day
+                r.allDay = true
+            }
         } catch {
             store.error = error.localizedDescription
         }
