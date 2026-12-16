@@ -83,13 +83,17 @@ export default function App() {
     // Pick up reminders sent by email or Siri while the app was in the background.
     const onVisible = () => document.visibilityState === "visible" && refresh();
     document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
     const timer = setInterval(() => {
       setTick((t) => t + 1); // re-evaluate "overdue" labels
-      if (document.visibilityState === "visible") refresh();
+      // Only while you're using it: a tab left open in the background shouldn't
+      // keep the database awake all day.
+      if (document.visibilityState === "visible" && document.hasFocus()) refresh();
     }, 60_000);
     return () => {
       window.removeEventListener("hashchange", onHash);
       document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
       clearInterval(timer);
     };
   }, [refresh]);

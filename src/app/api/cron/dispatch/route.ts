@@ -1,11 +1,12 @@
 import { and, eq, gt, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { TZDate } from "@date-fns/tz";
 import { format } from "date-fns";
-import { alertsToSend, leadText, pruneTimes } from "@/lib/alerts";
+import { alertTimes, alertsToSend, leadText, pruneTimes } from "@/lib/alerts";
 import { getDb, schema } from "@/db";
-import { daysBetween, localDate, STORAGE_LABEL } from "@/lib/kitchen";
+import { addDaysToDate, daysBetween, localDate, STORAGE_LABEL } from "@/lib/kitchen";
 import { sendToUser } from "@/lib/push";
 import { buildSummary, summaryText } from "@/lib/summary";
+import { MAX_SLEEP_MS, needsCheck, savePlan } from "@/lib/wake";
 
 export const dynamic = "force-dynamic";
 
@@ -25,9 +26,12 @@ async function run(req: Request) {
   const given = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? url.searchParams.get("key");
   if (!secret || given !== secret) return Response.json({ error: "Unauthorized" }, { status: 401 });
 
+  const now = new Date();
+  // Nothing can be due yet: leave the database asleep.
+  if (!(await needsCheck(now.getTime()))) return Response.json({ skipped: true });
+
   const db = await getDb();
   const r = schema.reminders;
-  const now = new Date();
   const due = await db
     .select()
     .from(r)
@@ -110,11 +114,14 @@ async function run(req: Request) {
     )
     .limit(1000);
   let early = 0;
+  let nextAlert = Infinity;
   for (const rem of upcoming) {
     if (!zones.has(rem.userId)) {
       const [u] = await db.select({ tz: schema.users.timezone }).from(schema.users).where(sql`${schema.users.id} = ${rem.userId}`);
       zones.set(rem.userId, u?.tz ?? "UTC");
     }
+    const later = alertTimes(rem, zones.get(rem.userId)).filter((a) => a.at > now.getTime() && a.at < +rem.dueAt!);
+    for (const a of later) nextAlert = Math.min(nextAlert, a.at);
     const go = alertsToSend(rem, now.getTime(), zones.get(rem.userId));
     if (!go.length) continue;
     // If several came due together (e.g. the time was just changed), send the nearest one.
@@ -138,7 +145,27 @@ async function run(req: Request) {
       .where(sql`${r.id} = ${rem.id}`);
   }
   const morning = await sendMorningSummaries(now);
-  return Response.json({ due: due.length, sent, early, morning });
+
+  // When the next thing is due, so the minutes before it can skip the database.
+  const [soon] = await db
+    .select({
+      // Epoch milliseconds, so there's no date-text parsing to go wrong.
+      due: sql<string | null>`extract(epoch from min(${r.dueAt}) filter (where ${r.dueAt} > now())) * 1000`,
+      nag: sql<string | null>`extract(epoch from min(${r.notifiedAt} + make_interval(mins => ${r.nagMinutes})) filter (where ${r.nag} and ${r.dueAt} <= now() and ${r.notifiedAt} is not null)) * 1000`,
+      ringing: sql<boolean | null>`bool_or(${r.alarm} and ${r.dueAt} <= now())`,
+    })
+    .from(r)
+    .where(and(isNull(r.completedAt), isNotNull(r.dueAt)));
+  const times = [
+    soon?.due != null ? Number(soon.due) : Infinity,
+    soon?.nag != null ? Number(soon.nag) : Infinity,
+    soon?.ringing ? now.getTime() + 60_000 : Infinity,
+    nextAlert,
+    morning.next,
+  ];
+  const nextAt = Math.min(now.getTime() + MAX_SLEEP_MS, ...times.filter((t) => Number.isFinite(t)));
+  await savePlan(now.getTime(), nextAt);
+  return Response.json({ due: due.length, sent, early, morning: morning.sent, nextAt: new Date(nextAt).toISOString() });
 }
 
 const toMin = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
@@ -149,21 +176,33 @@ async function sendMorningSummaries(now: Date) {
   const u = schema.users;
   const people = await db.select().from(u).where(sql`(${u.prefs}->'morning'->>'on') = 'true'`);
   let sent = 0;
+  let next = Infinity;
   for (const p of people) {
     const m = p.prefs?.morning;
     if (!m) continue;
     const today = localDate(now, p.timezone);
+    // Tomorrow's is the next one once today's is sent (or would be skipped).
+    next = Math.min(next, atLocal(addDaysToDate(today, 1), m.time, p.timezone));
     if (p.prefs?.morningSent === today) continue;
     const hhmm = new Intl.DateTimeFormat("en-GB", { timeZone: p.timezone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(now);
     const late = toMin(hhmm) - toMin(m.time);
-    if (late < 0) continue;
+    if (late < 0) {
+      next = Math.min(next, atLocal(today, m.time, p.timezone));
+      continue;
+    }
     // Mark it first, so an overlapping run can't send it twice.
     await db.update(u).set({ prefs: sql`coalesce(${u.prefs}, '{}'::jsonb) || ${JSON.stringify({ morningSent: today })}::jsonb` }).where(eq(u.id, p.id));
     if (late > 180) continue; // turned on later in the day: start tomorrow
     const { title, body } = summaryText(await buildSummary(p, now));
     sent += await sendToUser(p.id, { title, body, tag: `morning:${today}`, renotify: true, url: "/?summary=1" });
   }
-  return sent;
+  return { sent, next };
+}
+
+/** The instant of a local date ("2026-12-17") and time ("07:30") in a time zone. */
+function atLocal(date: string, hhmm: string, tz: string) {
+  const [y, mo, d] = date.split("-").map(Number);
+  return new TZDate(y, mo - 1, d, Number(hhmm.slice(0, 2)), Number(hhmm.slice(3, 5)), tz).getTime();
 }
 
 export const GET = run;

@@ -3,6 +3,7 @@ import { cookies, headers } from "next/headers";
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { SESSION_COOKIE, verifySession } from "./session";
+import { markChanged } from "./wake";
 
 /**
  * The signed-in user: the browser's session cookie, or for the iPhone app the
@@ -42,9 +43,14 @@ export async function requireUser() {
   return u;
 }
 
-/** Wrap a route handler so HttpErrors become JSON responses. */
+/**
+ * Wrap a route handler so HttpErrors become JSON responses. After any write,
+ * the notification check is told to look at the database again.
+ */
 export function handler<A extends unknown[]>(fn: (...args: A) => Promise<Response>) {
   return async (...args: A) => {
+    const req = args[0];
+    const writes = req instanceof Request && req.method !== "GET" && req.method !== "HEAD";
     try {
       return await fn(...args);
     } catch (e) {
@@ -52,6 +58,8 @@ export function handler<A extends unknown[]>(fn: (...args: A) => Promise<Respons
       if (e instanceof HttpError) return Response.json({ error: e.message, message: e.message }, { status: e.status });
       console.error(e);
       return Response.json({ error: "Something went wrong" }, { status: 500 });
+    } finally {
+      if (writes) await markChanged();
     }
   };
 }
