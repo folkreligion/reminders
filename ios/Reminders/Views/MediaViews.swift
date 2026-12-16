@@ -105,9 +105,10 @@ extension Store {
 
     /// Added as typed, without looking it up.
     @discardableResult
-    func addMediaAsTyped(_ title: String, creator: String, categoryId: String?) async -> Reminder? {
+    func addMediaAsTyped(_ title: String, creator: String, year: Int? = nil, categoryId: String?) async -> Reminder? {
         var body: [String: Any] = ["text": title, "categoryId": (categoryId as Any?) ?? NSNull(), "exact": true]
         if !creator.isEmpty { body["creator"] = creator }
+        if let year { body["year"] = year }
         do {
             let r = try await API.get(Reminder.self, "/api/reminders", method: "POST", body: body)
             reminders.append(r)
@@ -116,6 +117,14 @@ extension Store {
             self.error = error.localizedDescription
             return nil
         }
+    }
+
+    /// Covers or posters to choose from: other editions, Apple's artwork, Wikipedia.
+    func findCovers(_ title: String, kind: MediaKind, creator: String) async throws -> [CoverChoice] {
+        struct R: Decodable { var covers: [CoverChoice] }
+        var c = URLComponents()
+        c.queryItems = [URLQueryItem(name: "q", value: title), URLQueryItem(name: "kind", value: kind.rawValue), URLQueryItem(name: "creator", value: creator)]
+        return try await API.get(R.self, "/api/media/covers?\(c.percentEncodedQuery ?? "")").covers
     }
 
     /// The match you picked for a reminder that has one already: its full links and the notes they make.
@@ -269,6 +278,7 @@ struct MediaSearchFields: View {
     let kind: MediaKind
     @Binding var title: String
     @Binding var creator: String
+    @Binding var year: String
     @Binding var picked: MediaMatch?
     @Binding var searched: Bool
     @Environment(Store.self) private var store
@@ -290,6 +300,9 @@ struct MediaSearchFields: View {
                     .textInputAutocapitalization(.words)
                     .submitLabel(.search)
                     .onSubmit { Task { await find() } }
+                TextField("Year", text: Binding(get: { year }, set: { year = String($0.filter(\.isNumber).prefix(4)) }))
+                    .keyboardType(.numberPad)
+                    .frame(width: 56)
                 Button {
                     Task { await find() }
                 } label: {
@@ -342,7 +355,12 @@ struct MediaSearchFields: View {
         failure = nil
         defer { busy = false }
         do {
-            results = try await store.searchMedia(t, kind: kind, creator: creator.trimmingCharacters(in: .whitespaces))
+            var found = try await store.searchMedia(t, kind: kind, creator: creator.trimmingCharacters(in: .whitespaces))
+            // A typed year: those from that year first.
+            if let y = Int(year), year.count == 4 {
+                found = found.filter { $0.year == y } + found.filter { $0.year != y }
+            }
+            results = found
             picked = results.first
         } catch {
             results = []
@@ -360,6 +378,7 @@ struct MediaAddForm: View {
     let familyOf: String?
     @Binding var title: String
     @Binding var creator: String
+    @Binding var year: String
     @Binding var picked: MediaMatch?
     @Binding var searched: Bool
     let onPhoto: (PhotosPickerItem) -> Void
@@ -381,7 +400,7 @@ struct MediaAddForm: View {
                 onPhoto(item)
             }
         }
-        MediaSearchFields(kind: kind, title: $title, creator: $creator, picked: $picked, searched: $searched)
+        MediaSearchFields(kind: kind, title: $title, creator: $creator, year: $year, picked: $picked, searched: $searched)
     }
 }
 
@@ -394,6 +413,7 @@ struct MediaMatchSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var title = ""
     @State private var creator = ""
+    @State private var year = ""
     @State private var picked: MediaMatch?
     @State private var searched = false
     @State private var saving = false
@@ -401,7 +421,7 @@ struct MediaMatchSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                MediaSearchFields(kind: kind, title: $title, creator: $creator, picked: $picked, searched: $searched)
+                MediaSearchFields(kind: kind, title: $title, creator: $creator, year: $year, picked: $picked, searched: $searched)
             }
             .scrollContentBackground(.hidden)
             .background(Theme.page.ignoresSafeArea())
@@ -439,13 +459,20 @@ struct MediaEditSection: View {
     @Environment(\.openURL) private var openURL
     @State private var matching = false
     @State private var showingAbout = false
+    @State private var choosingCover = false
 
     var body: some View {
         let parts = MediaNotes(r.notes, fallback: kind)
         Section {
             HStack(alignment: .top, spacing: 14) {
-                Button { showingAbout = true } label: { CoverSlot(url: r.cover, kind: parts.kind, large: true) }
-                    .buttonStyle(.borderless)
+                VStack(spacing: 6) {
+                    Button { choosingCover = true } label: { CoverSlot(url: r.cover, kind: parts.kind, large: true) }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("Choose a cover")
+                    Button(r.cover == nil ? "Choose" : "Change") { choosingCover = true }
+                        .font(.caption.weight(.semibold))
+                        .buttonStyle(.borderless)
+                }
                 VStack(alignment: .leading, spacing: 10) {
                     TextField(parts.kind == .music ? "Album or band" : "Title", text: $r.title, axis: .vertical)
                         .font(.headline)
@@ -458,6 +485,17 @@ struct MediaEditSection: View {
                         }
                     ))
                     .textInputAutocapitalization(.words)
+                    .foregroundStyle(.secondary)
+                    TextField("Year", text: Binding(
+                        get: { MediaNotes(r.notes, fallback: kind).year.map(String.init) ?? "" },
+                        set: { v in
+                            let digits = String(v.filter(\.isNumber).prefix(4))
+                            var p = MediaNotes(r.notes, fallback: kind)
+                            p.year = digits.isEmpty ? nil : Int(digits)
+                            r.notes = p.joined
+                        }
+                    ))
+                    .keyboardType(.numberPad)
                     .foregroundStyle(.secondary)
                     Button { matching = true } label: {
                         Label("Find the right match", systemImage: "magnifyingglass").font(.subheadline.weight(.semibold))
@@ -478,6 +516,9 @@ struct MediaEditSection: View {
             }
         }
         .sheet(isPresented: $showingAbout) { AboutView(reminder: r) }
+        .sheet(isPresented: $choosingCover) {
+            CoverPicker(kind: parts.kind, title: r.title, creator: parts.creator, current: r.cover) { r.cover = $0 }
+        }
         Section("Notes") {
             TextField("Notes", text: Binding(
                 get: { MediaNotes(r.notes, fallback: kind).rest },
@@ -527,5 +568,107 @@ struct MediaEditSection: View {
         } catch {
             store.error = error.localizedDescription
         }
+    }
+}
+
+struct CoverChoice: Decodable, Hashable, Identifiable {
+    var url: String
+    var source: String
+    var id: String { url }
+}
+
+/// Choosing your own cover or poster: search, tap one, or paste a picture's link.
+struct CoverPicker: View {
+    let kind: MediaKind
+    let title: String
+    let creator: String
+    let current: String?
+    let onPick: (String?) -> Void
+    @Environment(Store.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+    @State private var covers: [CoverChoice] = []
+    @State private var busy = false
+    @State private var failure: String?
+    @State private var link = ""
+
+    private var noun: String { kind == .book ? "cover" : kind == .music ? "album art" : "poster" }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack {
+                        TextField("Search", text: $query)
+                            .textFieldStyle(.roundedBorder)
+                            .submitLabel(.search)
+                            .onSubmit { Task { await find() } }
+                        Button { Task { await find() } } label: { if busy { ProgressView() } else { Text("Find").bold() } }
+                            .buttonStyle(.borderedProminent).tint(Theme.tide)
+                            .disabled(query.trimmingCharacters(in: .whitespaces).isEmpty || busy)
+                    }
+                    if let failure { Text(failure).font(.subheadline).foregroundStyle(.secondary) }
+                    else if !busy && covers.isEmpty { Text("No \(noun)s found. Try another search, or paste a link below.").font(.subheadline).foregroundStyle(.secondary) }
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: kind == .music ? 96 : 84), spacing: 10)], spacing: 12) {
+                        ForEach(covers) { c in
+                            Button {
+                                onPick(c.url)
+                                dismiss()
+                            } label: {
+                                VStack(spacing: 3) {
+                                    AsyncImage(url: URL(string: c.url)) { phase in
+                                        if let img = phase.image { img.resizable().scaledToFill() } else { Color.secondary.opacity(0.12) }
+                                    }
+                                    .frame(width: kind == .music ? 96 : 84, height: kind == .music ? 96 : 126)
+                                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                        .strokeBorder(c.url == current ? Theme.tide : .black.opacity(0.08), lineWidth: c.url == current ? 3 : 1))
+                                    Text(c.source).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Or paste a picture's link").font(.subheadline.weight(.semibold))
+                        HStack {
+                            TextField("https://…", text: $link)
+                                .textFieldStyle(.roundedBorder)
+                                .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                            Button("Use") {
+                                onPick(link.trimmingCharacters(in: .whitespaces))
+                                dismiss()
+                            }
+                            .disabled(!link.trimmingCharacters(in: .whitespaces).lowercased().hasPrefix("https://"))
+                        }
+                    }
+                    if current != nil {
+                        Button("Remove \(noun)", role: .destructive) {
+                            onPick(nil)
+                            dismiss()
+                        }
+                    }
+                }
+                .padding()
+            }
+            .background(Theme.page.ignoresSafeArea())
+            .navigationTitle("Choose a \(noun)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .task {
+                query = title
+                await find()
+            }
+        }
+    }
+
+    private func find() async {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty, !busy else { return }
+        busy = true
+        failure = nil
+        defer { busy = false }
+        do { covers = try await store.findCovers(q, kind: kind, creator: q == title ? creator : "") }
+        catch { covers = []; failure = error.localizedDescription }
     }
 }

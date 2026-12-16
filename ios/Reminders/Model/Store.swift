@@ -100,13 +100,15 @@ final class Store {
 
     /// Adds from typed text; the server reads dates, repeats and #tags.
     @discardableResult
-    func add(_ text: String, categoryId: String?, creator: String? = nil, focused: Bool = false, day: Date? = nil, parentId: String? = nil) async -> Reminder? {
+    func add(_ text: String, categoryId: String?, creator: String? = nil, focused: Bool = false, day: Date? = nil, parentId: String? = nil,
+             year: Int? = nil, locate shouldLocate: Bool = true) async -> Reminder? {
         var body: [String: Any] = ["text": text]
         if let parentId { body["parentId"] = parentId }
         // From a day's list: that day, unless the text names its own date.
         if let day { body["day"] = DateFormatter.day.string(from: day) }
         body["categoryId"] = categoryId ?? NSNull()
         if let creator, !creator.isEmpty { body["creator"] = creator }
+        if let year { body["year"] = year }
         do {
             var r = try await API.get(Reminder.self, "/api/reminders", method: "POST", body: body)
             if focused {
@@ -115,7 +117,7 @@ final class Store {
             }
             reminders.append(r)
             if r.categoryId != categoryId && parentId == nil { toast = "Added to \(categories.label(for: r.categoryId))" }
-            if isPlaces(r.categoryId), r.spot == nil { Task { await locate(r) } }
+            if shouldLocate, isPlaces(r.categoryId), r.spot == nil { Task { await locate(r) } }
             if isRecipes(r.categoryId), parentId == nil, let u = r.url, !u.isEmpty { Task { await importRecipe(r.id) } }
             reschedule()
             return r

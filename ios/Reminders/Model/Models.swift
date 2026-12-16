@@ -125,12 +125,18 @@ struct Category: Codable, Identifiable, Hashable, Sendable {
 
     /// Long-term, Daily, Media, Places to Go, Recipes, Groceries and Leftovers get their own block on Home.
     var isCollection: Bool { Category.collectionKinds.contains(kind) }
-    static let collectionKinds = ["longterm", "daily", "media", "places", "recipes", "groceries", "kitchen"]
+    static let collectionKinds = ["longterm", "daily", "media", "places", "recipes", "groceries", "kitchen", "notes"]
     static let kindLabels: [(String, String)] = [
         ("normal", "Reminders"), ("list", "List (dates hidden)"), ("kitchen", "Leftovers / kitchen"),
         ("longterm", "Long-term"), ("daily", "Daily"), ("media", "Media & screenshots"),
-        ("places", "Places to go"), ("recipes", "Recipes"), ("groceries", "Groceries"),
+        ("places", "Places to go"), ("recipes", "Recipes"), ("groceries", "Groceries"), ("notes", "Notes"),
     ]
+
+    /// Restaurants (and cafés, bars…) show and sort by cuisine; other places don't. Same rule as the website.
+    var isRestaurants: Bool {
+        name.range(of: #"restaurant|dining|\beat(s|ing)?\b|\bfood|brunch|lunch|dinner|caf[eé]s?\b|coffee|bars?\b|pubs?\b|bistro|takeout|take-out"#,
+                   options: [.regularExpression, .caseInsensitive]) != nil
+    }
 }
 
 /// Settings kept on the account, shared with the website and other devices.
@@ -145,6 +151,28 @@ struct Prefs: Codable, Sendable, Equatable {
     /// Order of the smart-list tiles and of the cards on Home (shared with the website).
     var homeTiles: [String]?
     var homeCards: [String]?
+    /// Your own home sections ("House"), each showing the categories put in it.
+    var homeGroups: [HomeGroup]?
+    /// What Collections shows on Home (nil: every collection).
+    var homeCollections: [String]?
+    /// Sort choices for each list or category page ("c/<id>", "today"…), shared with the website.
+    var sorts: [String: SavedSort]?
+}
+
+struct HomeGroup: Codable, Sendable, Equatable, Identifiable, Hashable {
+    var id: String
+    var name: String
+    var ids: [String]
+
+    var json: [String: Any] { ["id": id, "name": name, "ids": ids] }
+    static func newId() -> String { String(UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "").prefix(10)) }
+}
+
+struct SavedSort: Codable, Sendable, Equatable {
+    var order: String
+    var triggeredFirst: Bool
+    var grouped: Bool
+    var json: [String: Any] { ["order": order, "triggeredFirst": triggeredFirst, "grouped": grouped] }
 }
 
 /// Saved ids first, in their saved order; anything new after them.
@@ -181,6 +209,25 @@ struct Me: Codable, Sendable {
     /// Email (or text) reminders to this address; nil until email-in is set up.
     var inboxEmail: String?
     var prefs: Prefs?
+}
+
+/// What each card on Home shows. Same rules as the website (src/lib/home.ts).
+struct HomeLayout {
+    var collections: [Category]
+    var groups: [(group: HomeGroup, items: [Category])]
+    /// Categories not placed in Collections or a home section.
+    var plain: [Category]
+
+    init(_ cats: [Category], _ prefs: Prefs) {
+        let byId = Dictionary(cats.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let top = cats.filter { $0.parentId == nil }.sorted { $0.position < $1.position }
+        let pick = { (ids: [String]) in ids.compactMap { byId[$0] } }
+        collections = prefs.homeCollections.map(pick) ?? top.filter(\.isCollection)
+        groups = (prefs.homeGroups ?? []).map { ($0, pick($0.ids)) }
+        var placed = Set<String>()
+        for c in collections + groups.flatMap(\.items) { placed.insert(c.parentId ?? c.id) }
+        plain = top.filter { !placed.contains($0.id) && !$0.isCollection }
+    }
 }
 
 extension Array where Element == Category {

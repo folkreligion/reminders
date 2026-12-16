@@ -78,7 +78,7 @@ enum Nudge {
 
 /// How a list is ordered. Remembered per screen.
 enum SortOrder: String, CaseIterable, Identifiable {
-    case manual, due, newest, oldest, title, category
+    case manual, due, newest, oldest, title, category, cuisine
     var id: String { rawValue }
     var label: String {
         switch self {
@@ -88,6 +88,7 @@ enum SortOrder: String, CaseIterable, Identifiable {
         case .oldest: return "Oldest added"
         case .title: return "Title (A–Z)"
         case .category: return "Category"
+        case .cuisine: return "Cuisine"
         }
     }
     var icon: String {
@@ -98,6 +99,7 @@ enum SortOrder: String, CaseIterable, Identifiable {
         case .oldest: return "arrow.up"
         case .title: return "textformat"
         case .category: return "folder"
+        case .cuisine: return "fork.knife"
         }
     }
 }
@@ -108,7 +110,11 @@ struct SortPrefs {
     /// Show every category as its own section.
     var grouped = false
 
-    static func load(_ key: String, groupedByDefault: Bool = false) -> SortPrefs {
+    /// The page's saved sort: from the account (shared with the website), else this phone's older choice.
+    static func load(_ key: String, groupedByDefault: Bool = false, saved: SavedSort? = nil) -> SortPrefs {
+        if let saved {
+            return SortPrefs(order: SortOrder(rawValue: saved.order) ?? .due, triggeredFirst: saved.triggeredFirst, grouped: saved.grouped)
+        }
         let d = UserDefaults.standard
         return SortPrefs(order: SortOrder(rawValue: d.string(forKey: "sort.\(key)") ?? "") ?? .due,
                          triggeredFirst: d.object(forKey: "triggered.\(key)") as? Bool ?? true,
@@ -120,6 +126,8 @@ struct SortPrefs {
         UserDefaults.standard.set(triggeredFirst, forKey: "triggered.\(key)")
         UserDefaults.standard.set(grouped, forKey: "grouped.\(key)")
     }
+
+    var saved: SavedSort { SavedSort(order: order.rawValue, triggeredFirst: triggeredFirst, grouped: grouped) }
 
     func apply(_ list: [Reminder], label: (String?) -> String) -> [Reminder] {
         let sorted: [Reminder]
@@ -133,6 +141,14 @@ struct SortPrefs {
             sorted = list.sorted {
                 let a = label($0.categoryId), b = label($1.categoryId)
                 return a == b ? Reminder.order($0, $1) : a.localizedCaseInsensitiveCompare(b) == .orderedAscending
+            }
+        case .cuisine:
+            // No cuisine last, then by name.
+            sorted = list.sorted {
+                let a = $0.cuisine ?? "", b = $1.cuisine ?? ""
+                if a == b { return $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+                if a.isEmpty || b.isEmpty { return !a.isEmpty }
+                return a.localizedCaseInsensitiveCompare(b) == .orderedAscending
             }
         }
         guard triggeredFirst else { return sorted }

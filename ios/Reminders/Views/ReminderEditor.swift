@@ -403,8 +403,9 @@ struct SpotSection: View {
                     Button("Remove location", systemImage: "xmark.circle", role: .destructive) { r.spot = nil }
                 }
             }
+            if store.categories.first(where: { $0.id == r.categoryId })?.isRestaurants ?? false {
             HStack {
-                TextField("Cuisine (for restaurants)", text: Binding(
+                TextField("Cuisine", text: Binding(
                     get: { r.cuisine ?? "" },
                     set: { v in
                         let t = v.trimmingCharacters(in: .whitespaces)
@@ -416,6 +417,7 @@ struct SpotSection: View {
                     ForEach(Spots.cuisines, id: \.self) { c in Button(c) { r.cuisine = c } }
                 } label: { Image(systemName: "fork.knife.circle") }
                 .accessibilityLabel("Pick a cuisine")
+            }
             }
             TextField("Website", text: Binding(
                 get: { r.url ?? "" },

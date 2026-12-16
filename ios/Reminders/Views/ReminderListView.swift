@@ -10,9 +10,10 @@ struct ReminderListView: View {
     /// Tabs layout: which section is showing ("all", the category itself, or a section id).
     @State private var tab = "all"
     @State private var editMode: EditMode = .inactive
-    /// Places to Go: which section's pins the map shows, and grouping by cuisine.
+    /// Places to Go: which section's pins the map shows.
     @State private var mapShow = "all"
-    @AppStorage("anchor.placesByCuisine") private var byCuisine = false
+    /// The sort as last loaded, so loading it doesn't count as a new choice.
+    @State private var loadedSort: SavedSort?
 
     private var category: Category? {
         if case .category(let id) = filter { return store.categories.first { $0.id == id } }
@@ -57,6 +58,62 @@ struct ReminderListView: View {
 
     var body: some View {
         let items = filter == .completed ? store.items(filter) : sort.apply(store.items(filter)) { store.categories.label(for: $0) }
+        Group {
+        if let category, store.isNotes(category.id) {
+            NotesView(category: category)
+                .toolbar { ToolbarItem(placement: .topBarTrailing) { categoryMenu(category) } }
+                .sheet(item: $editingCategory) { CategoryEditor(target: $0) }
+        } else {
+            list(items)
+        }
+        }
+        .onAppear(perform: loadSort)
+        .onChange(of: store.prefs.sorts?[filter.syncKey]) { _, _ in loadSort() }
+    }
+
+    /// This page's sort, saved to the account so the website and other devices use it too.
+    private func loadSort() {
+        let saved = store.prefs.sorts?[filter.syncKey]
+        if loadedSort != nil && saved == nil { return }
+        let next = SortPrefs.load(filter.key, groupedByDefault: filter == .all, saved: saved)
+        loadedSort = next.saved
+        if next.saved != sort.saved { sort = next }
+    }
+
+    private func saveSort() {
+        guard loadedSort != nil, sort.saved != loadedSort else { return }
+        loadedSort = sort.saved
+        sort.save(filter.key)
+        var all = store.prefs.sorts ?? [:]
+        all[filter.syncKey] = sort.saved
+        let json = all.mapValues(\.json)
+        Task { await store.savePrefs(["sorts": json]) { $0.sorts = all } }
+    }
+
+    /// Edit the name, emblem and color; add sections.
+    private func categoryMenu(_ category: Category) -> some View {
+        Menu {
+            Button("Edit name, emblem & color", systemImage: "pencil") {
+                editingCategory = CategoryEditTarget(categoryId: category.id, parentId: category.parentId)
+            }
+            if category.parentId == nil {
+                Button("Add section", systemImage: "plus") {
+                    editingCategory = CategoryEditTarget(categoryId: nil, parentId: category.id)
+                }
+                if !store.categories.sections(of: category.id).isEmpty {
+                    Picker("Show sections", selection: Binding(
+                        get: { category.subLayout ?? "list" },
+                        set: { v in Task { await store.updateCategory(category.id, ["subLayout": v]) } }
+                    )) {
+                        Label("Stacked", systemImage: "list.bullet").tag("list")
+                        Label("As tabs", systemImage: "rectangle.split.3x1").tag("row")
+                    }
+                }
+            }
+        } label: { Image(systemName: "ellipsis.circle") }
+    }
+
+    @ViewBuilder private func list(_ items: [Reminder]) -> some View {
         List {
             if let category, category.kind == "places" {
                 let sections = store.categories.sections(of: category.id)
@@ -77,14 +134,6 @@ struct ReminderListView: View {
                             }
                         }
                         Spacer()
-                        Button { byCuisine.toggle() } label: {
-                            Label("By cuisine", systemImage: "fork.knife")
-                                .font(.caption.weight(.bold))
-                                .padding(.horizontal, 10).padding(.vertical, 6)
-                                .background(byCuisine ? Theme.tide : Theme.tide.opacity(0.12), in: Capsule())
-                                .foregroundStyle(byCuisine ? .white : Theme.tide)
-                        }
-                        .buttonStyle(.borderless)
                     }
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)
@@ -96,13 +145,13 @@ struct ReminderListView: View {
                 }
                 Section {
                     if items.isEmpty { Text("Add a place, like “Blue Bottle Coffee Oakland”. It's found on the map for you.").foregroundStyle(.secondary) }
-                    placeRows(sections.isEmpty ? items : items.filter { $0.categoryId == category.id })
+                    placeRows(sections.isEmpty ? items : items.filter { $0.categoryId == category.id }, restaurants: category.isRestaurants)
                     InlineAdd(categoryId: category.id, placeholder: sections.isEmpty ? "Add a place" : "Add to \(category.name)")
                 }
                 // Sections, e.g. Restaurants, Parks, Day trips: all on the map above.
                 ForEach(sections) { s in
                     Section {
-                        placeRows(items.filter { $0.categoryId == s.id })
+                        placeRows(items.filter { $0.categoryId == s.id }, restaurants: s.isRestaurants)
                         InlineAdd(categoryId: s.id, placeholder: "Add a place to \(s.name)")
                     } header: {
                         HStack(spacing: 6) {
@@ -208,35 +257,20 @@ struct ReminderListView: View {
             }
             if let category {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Button("Edit category", systemImage: "pencil") {
-                            editingCategory = CategoryEditTarget(categoryId: category.id, parentId: category.parentId)
-                        }
-                        if category.parentId == nil {
-                            Button("Add section", systemImage: "plus") {
-                                editingCategory = CategoryEditTarget(categoryId: nil, parentId: category.id)
-                            }
-                            if !store.categories.sections(of: category.id).isEmpty {
-                                Picker("Show sections", selection: Binding(
-                                    get: { category.subLayout ?? "list" },
-                                    set: { v in Task { await store.updateCategory(category.id, ["subLayout": v]) } }
-                                )) {
-                                    Label("Stacked", systemImage: "list.bullet").tag("list")
-                                    Label("As tabs", systemImage: "rectangle.split.3x1").tag("row")
-                                }
-                            }
-                        }
-                    } label: { Image(systemName: "ellipsis.circle") }
+                    Button {
+                        editingCategory = CategoryEditTarget(categoryId: category.id, parentId: category.parentId)
+                    } label: { Image(systemName: "pencil") }
+                    .accessibilityLabel("Edit name, emblem and color")
                 }
+                ToolbarItem(placement: .topBarTrailing) { categoryMenu(category) }
             }
         }
         .refreshable { await store.load() }
         .addButton(addTarget)
         .sheet(item: $editingCategory) { CategoryEditor(target: $0) }
-        .onAppear { sort = SortPrefs.load(filter.key, groupedByDefault: filter == .all) }
-        .onChange(of: sort.order) { _, _ in sort.save(filter.key) }
-        .onChange(of: sort.triggeredFirst) { _, _ in sort.save(filter.key) }
-        .onChange(of: sort.grouped) { _, _ in sort.save(filter.key) }
+        .onChange(of: sort.order) { _, _ in saveSort() }
+        .onChange(of: sort.triggeredFirst) { _, _ in saveSort() }
+        .onChange(of: sort.grouped) { _, _ in saveSort() }
     }
 
     private func tabChip(_ id: String, _ name: String, _ n: Int) -> some View {
@@ -272,7 +306,7 @@ struct ReminderListView: View {
     private var sortMenu: some View {
         Menu {
             Picker("Sort by", selection: $sort.order) {
-                ForEach(SortOrder.allCases) { o in Label(o.label, systemImage: o.icon).tag(o) }
+                ForEach(SortOrder.allCases.filter { $0 != .cuisine || hasRestaurants }) { o in Label(o.label, systemImage: o.icon).tag(o) }
             }
             Toggle(isOn: $sort.triggeredFirst) { Label("Due now at the top", systemImage: "bell.badge") }
             if groupable {
@@ -284,24 +318,30 @@ struct ReminderListView: View {
         .accessibilityLabel("Sort")
     }
 
-    /// Places: smaller rows, grouped by cuisine when that's turned on.
-    @ViewBuilder private func placeRows(_ list: [Reminder]) -> some View {
-        if byCuisine {
+    /// Places to Go with a restaurants section: sorting by cuisine is offered.
+    private var hasRestaurants: Bool {
+        guard let category, category.kind == "places" else { return false }
+        return ([category] + store.categories.sections(of: category.id)).contains(where: \.isRestaurants)
+    }
+
+    /// Places: one-line rows. Restaurants show their cuisine, and group by it when sorted by cuisine.
+    @ViewBuilder private func placeRows(_ list: [Reminder], restaurants: Bool) -> some View {
+        if restaurants && sort.order == .cuisine {
             let kinds = Array(Set(list.map { $0.cuisine ?? "" })).sorted { a, b in a.isEmpty ? false : b.isEmpty ? true : a < b }
             ForEach(kinds, id: \.self) { k in
                 Text(k.isEmpty ? "No cuisine" : k)
                     .font(.caption2.weight(.heavy)).textCase(.uppercase).foregroundStyle(.secondary)
                     .listRowBackground(Color.clear)
-                rows(list.filter { ($0.cuisine ?? "") == k }, compact: true)
+                rows(list.filter { ($0.cuisine ?? "") == k }, compact: true, cuisine: true)
             }
         } else {
-            rows(list, compact: true)
+            rows(list, compact: true, cuisine: restaurants)
         }
     }
 
-    private func rows(_ list: [Reminder], compact: Bool = false) -> some View {
+    private func rows(_ list: [Reminder], compact: Bool = false, cuisine: Bool = false) -> some View {
         ForEach(list) { r in
-            ReminderRow(reminder: r, showCategory: category == nil, compact: compact)
+            ReminderRow(reminder: r, showCategory: category == nil, compact: compact, showCuisine: cuisine)
                 .contentShape(Rectangle())
                 .onTapGesture { router.editing = EditTarget(id: r.id) }
                 // Swipe right: done. Swipe left: delete.
@@ -452,8 +492,10 @@ struct InlineAdd: View {
 struct ReminderRow: View {
     let reminder: Reminder
     var showCategory = true
-    /// Smaller (Places to Go).
+    /// One line (Places to Go).
     var compact = false
+    /// Restaurants show their cuisine.
+    var showCuisine = false
     @Environment(Store.self) private var store
     @Environment(\.openURL) private var openURL
     @State private var showingAbout = false
@@ -486,6 +528,8 @@ struct ReminderRow: View {
                     }
                 }
                 .padding(.vertical, 4)
+            } else if compact {
+                placeLine
             } else {
                 standard
             }
@@ -543,6 +587,46 @@ struct ReminderRow: View {
         .padding(.vertical, compact ? 0 : 2)
     }
 
+    /// Places to Go: everything on one line. Name, cuisine (restaurants), when, directions and website.
+    private var placeLine: some View {
+        let r = reminder
+        let hot = r.isTriggered
+        return HStack(spacing: 8) {
+            Button {
+                Task { await store.complete(r, !r.isDone) }
+            } label: { CheckBox(done: r.isDone, tint: hot ? Theme.coral : Theme.tide) }
+            .buttonStyle(.plain)
+            .accessibilityLabel(r.isDone ? "Mark not done" : "Mark done")
+            if r.focused && !r.isDone { Image(systemName: "star.fill").foregroundStyle(Theme.amber).font(.caption.weight(.bold)) }
+            Text(r.title)
+                .font(.system(.subheadline, design: .rounded, weight: hot ? .semibold : .regular))
+                .strikethrough(r.isDone)
+                .foregroundStyle(r.isDone ? .secondary : .primary)
+                .lineLimit(1).truncationMode(.tail)
+                .layoutPriority(1)
+            if showCuisine, let c = r.cuisine, !c.isEmpty {
+                Text(c).font(.caption2.weight(.bold)).lineLimit(1)
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(Theme.tide.opacity(0.12), in: Capsule())
+                    .foregroundStyle(Theme.tide)
+            }
+            Spacer(minLength: 0)
+            if let due = r.dueText {
+                Text(due).font(.caption).lineLimit(1).foregroundStyle(hot ? Theme.coral : .secondary)
+            }
+            if let u = Spots.directions(r), r.spot != nil {
+                Button { openURL(u) } label: { Image(systemName: "arrow.triangle.turn.up.right.diamond.fill") }
+                    .buttonStyle(.borderless).foregroundStyle(Theme.tide)
+                    .accessibilityLabel("Directions")
+            }
+            if let w = r.url, !w.isEmpty, let u = URL(string: w.hasPrefix("http") ? w : "https://\(w)") {
+                Button { openURL(u) } label: { Image(systemName: "globe") }
+                    .buttonStyle(.borderless).foregroundStyle(Theme.tide)
+                    .accessibilityLabel("Website")
+            }
+        }
+    }
+
     private var meta: some View {
         let r = reminder
         return HStack(spacing: 8) {
@@ -559,7 +643,9 @@ struct ReminderRow: View {
                     .buttonStyle(.borderless).foregroundStyle(Theme.tide)
             }
             if let e = r.expiresOn { Text("Expires \(e)") }
-            if let c = r.cuisine { Label(c, systemImage: "fork.knife").foregroundStyle(.primary.opacity(0.75)) }
+            if let c = r.cuisine, store.categories.first(where: { $0.id == r.categoryId })?.isRestaurants ?? false {
+                Label(c, systemImage: "fork.knife").foregroundStyle(.primary.opacity(0.75))
+            }
             if let line = MediaHead(notes: r.notes)?.rowLine {
                 Text(line).fontWeight(.medium).foregroundStyle(.primary.opacity(0.75)).lineLimit(1)
             }

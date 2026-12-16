@@ -17,12 +17,19 @@ enum ListFilter: Hashable {
 
     /// The tile's name in the Home order saved to the account (the website's names).
     var homeId: String { self == .completed ? "logbook" : key }
+
+    /// The page's name in the sort choices saved to the account (the website's names).
+    var syncKey: String {
+        if case .category(let id) = self { return "c/\(id)" }
+        return homeId
+    }
 }
 
 struct HomeView: View {
     @Environment(Store.self) private var store
     @State private var path = NavigationPath()
     @State private var editingCategory: CategoryEditTarget?
+    @State private var editingHome: HomeEdit?
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -35,7 +42,8 @@ struct HomeView: View {
                         switch key {
                         case "collections": categoriesCard(collections: true)
                         case "media": mediaCard
-                        default: categoriesCard(collections: false)
+                        case "categories": categoriesCard(collections: false)
+                        default: groupCard(String(key.dropFirst(2)))
                         }
                     }
                     Text("Tap ↕︎ to rearrange anything on this page.")
@@ -60,6 +68,7 @@ struct HomeView: View {
             .refreshable { await store.load() }
             .addButton()
             .sheet(item: $editingCategory) { t in CategoryEditor(target: t) }
+            .sheet(item: $editingHome) { e in HomeSectionEditor(edit: e) }
         }
         .tint(Theme.tide)
         .overlay(alignment: .bottom) { ToastView() }
@@ -103,8 +112,29 @@ struct HomeView: View {
 
     /// Collections, Media and Categories, in the order you put them (the website uses the same order).
     private var cardOrder: [String] {
-        let keys = ["collections", "media", "categories"].filter { $0 != "media" || !mediaSections.isEmpty }
-        return inOrder(keys, store.prefs.homeCards, id: { $0 })
+        store.homeCardKeys.filter { $0 != "media" || !mediaSections.isEmpty }
+    }
+
+    private var layout: HomeLayout { HomeLayout(store.categories, store.prefs) }
+
+    /// One of your own home sections ("House"): its categories as a row of buttons, like Media.
+    @ViewBuilder private func groupCard(_ id: String) -> some View {
+        if let g = layout.groups.first(where: { $0.group.id == id }) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text(g.group.name).font(.system(.headline, design: .rounded))
+                    Spacer()
+                    Button { editingHome = .group(id) } label: { Image(systemName: "pencil").font(.subheadline.weight(.semibold)) }
+                        .accessibilityLabel("Edit \(g.group.name)")
+                }
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                    ForEach(g.items) { c in collectionTile(c, section: c.parentId != nil) }
+                }
+                if g.items.isEmpty {
+                    Text("Nothing in it yet. Tap the pencil to choose.").font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+        }
     }
 
     private var mediaTop: Category? {
@@ -201,18 +231,23 @@ struct HomeView: View {
                 }
                 .buttonStyle(.plain)
                 Spacer()
+                if collections {
+                    Button { editingHome = .collections } label: { Image(systemName: "pencil").font(.subheadline.weight(.semibold)) }
+                        .accessibilityLabel("Choose collections")
+                }
                 if !collections {
                     NavigationLink { CategoryOrderView() } label: {
                         Image(systemName: "arrow.up.arrow.down").font(.subheadline.weight(.semibold))
                     }
                     .accessibilityLabel("Reorder categories")
-                    Button {
-                        editingCategory = CategoryEditTarget(categoryId: nil, parentId: nil)
+                    Menu {
+                        Button("New category", systemImage: "folder.badge.plus") { editingCategory = CategoryEditTarget(categoryId: nil, parentId: nil) }
+                        Button("New home section", systemImage: "square.grid.2x2") { editingHome = .new(from: nil) }
                     } label: { Label("New", systemImage: "plus.circle.fill").font(.subheadline.weight(.semibold)) }
                 }
             }
             if !folded {
-                let top = store.categories.treeOrder(collections: collections).filter { $0.depth == 0 }.map(\.category)
+                let top = collections ? layout.collections : layout.plain
                 if collections {
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                         ForEach(top) { c in collectionTile(c) }
@@ -303,11 +338,25 @@ struct HomeView: View {
 }
 
 extension Store {
+    /// A Notes category, or a section of one.
+    func isNotes(_ categoryId: String?) -> Bool {
+        guard let id = categoryId, let c = categories.first(where: { $0.id == id }) else { return false }
+        return c.kind == "notes" || categories.first(where: { $0.id == c.parentId })?.kind == "notes"
+    }
+    func isNote(_ r: Reminder) -> Bool { isNotes(r.categoryId) }
+
+    /// The cards on Home, in the order you put them (the website uses the same order).
+    var homeCardKeys: [String] {
+        let groups = (prefs.homeGroups ?? []).map { "g:\($0.id)" }
+        return inOrder(["collections", "media"] + groups + ["categories"], prefs.homeCards, id: { $0 })
+    }
+
     func items(_ f: ListFilter) -> [Reminder] {
         let cal = Calendar.current
         let endOfToday = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: Date()))!
         // Steps (subtasks) show inside their reminder, not in lists.
-        let open = reminders.filter { !$0.isDone && $0.parentId == nil }
+        // Notes have no dates or checkboxes: they stay on the Notes page.
+        let open = reminders.filter { !$0.isDone && $0.parentId == nil && !isNote($0) }
         switch f {
         case .today: return open.filter { ($0.dueAt ?? .distantFuture) < endOfToday }
         case .upcoming: return open.filter { ($0.dueAt ?? .distantPast) >= endOfToday }
@@ -321,7 +370,8 @@ extension Store {
         case .day(let d): return open.filter { $0.dueAt.map { cal.isDate($0, inSameDayAs: d) } ?? false }
         case .category(let id):
             let ids = Set([id] + categories.sections(of: id).map(\.id))
-            return open.filter { $0.categoryId.map(ids.contains) ?? false }
+            let pool = isNotes(id) ? reminders.filter { !$0.isDone && $0.parentId == nil } : open
+            return pool.filter { $0.categoryId.map(ids.contains) ?? false }
         }
     }
 }

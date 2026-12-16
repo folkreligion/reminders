@@ -141,7 +141,7 @@ struct MediaHead {
     /// Books show their author, movies and shows their year.
     var rowLine: String? {
         switch kind {
-        case "book": return creator.map { "by \($0)" }
+        case "book": return [creator.map { "by \($0)" }, year.map(String.init)].compactMap { $0 }.joined(separator: " · ")
         case "music": return [creator, year.map(String.init)].compactMap { $0 }.joined(separator: " · ")
         // Movies and shows: the year and the director.
         default: return [year.map(String.init), creator].compactMap { $0 }.joined(separator: " · ")

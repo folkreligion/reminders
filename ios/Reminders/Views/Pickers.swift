@@ -133,7 +133,11 @@ struct CategoryOrderView: View {
         List {
             Section("Home") {
                 ForEach(cards, id: \.self) { k in
-                    Label(k == "media" ? "Media" : k.capitalized, systemImage: k == "collections" ? "square.grid.2x2" : k == "media" ? "play.rectangle" : "list.bullet")
+                    if k.hasPrefix("g:") {
+                        Label(store.prefs.homeGroups?.first { "g:\($0.id)" == k }?.name ?? "Section", systemImage: "square.grid.2x2")
+                    } else {
+                        Label(k == "media" ? "Media" : k.capitalized, systemImage: k == "collections" ? "square.grid.2x2" : k == "media" ? "play.rectangle" : "list.bullet")
+                    }
                 }
                 .onMove { from, to in
                     var ids = cards
@@ -175,7 +179,7 @@ struct CategoryOrderView: View {
     }
 
     private var tiles: [HomeView.Tile] { inOrder(HomeView.allTiles, store.prefs.homeTiles, id: \.id) }
-    private var cards: [String] { inOrder(["collections", "media", "categories"], store.prefs.homeCards, id: { $0 }) }
+    private var cards: [String] { store.homeCardKeys }
 
     private func move(_ list: [Category], _ from: IndexSet, _ to: Int) {
         var ids = list.map(\.id)

@@ -9,6 +9,7 @@ struct AddSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
     @State private var creator = ""
+    @State private var year = ""
     @State private var categoryId: String?
     @State private var focusTask = false
     @State private var hasDate = false
@@ -26,6 +27,23 @@ struct AddSheet: View {
     @State private var picked: MediaMatch?
     @State private var searched = false
     @FocusState private var typing: Bool
+    /// "Date and time" switched on (it also shows when a date is typed or picked).
+    @State private var whenOpen = false
+    /// Places to Go: the spot picked on the map, and what to save with it.
+    @State private var spot: Spots.Found?
+    @State private var spotResults: [Spots.Found] = []
+    @State private var finding = false
+    @State private var cuisine = ""
+    @State private var website = ""
+    @State private var placeNotes = ""
+
+    /// Places to Go (or one of its sections): the place form.
+    private var placesRoot: Category? {
+        guard let c = category else { return nil }
+        let root = c.parentId.flatMap { pid in store.categories.first { $0.id == pid } } ?? c
+        return root.kind == "places" ? root : nil
+    }
+    private var showWhen: Bool { whenOpen || hasDate }
 
     /// The list the sheet was opened from, and its sections, come first in the menu.
     private var familyOf: String? {
@@ -42,15 +60,17 @@ struct AddSheet: View {
                 if let media = MediaKind(category) {
                     Form {
                         MediaAddForm(kind: media, categoryId: $categoryId, familyOf: familyOf, title: $text, creator: $creator,
-                                     picked: $picked, searched: $searched) { item in addFromPhoto(item) }
+                                     year: $year, picked: $picked, searched: $searched) { item in addFromPhoto(item) }
                     }
+                } else if let root = placesRoot {
+                    placeForm(root)
                 } else {
                     reminderForm
                 }
             }
             .scrollContentBackground(.hidden)
             .background(Theme.page.ignoresSafeArea())
-            .navigationTitle(MediaKind(category).map { "New \($0.noun)" } ?? "New reminder")
+            .navigationTitle(MediaKind(category).map { "New \($0.noun)" } ?? (placesRoot != nil ? "New place" : "New reminder"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -122,6 +142,33 @@ struct AddSheet: View {
                          : "Type when, like “tomorrow 3pm” or “every Monday”: the date below fills in by itself.")
                 }
 
+                dateToggle
+                if showWhen { whenSections }
+
+                PlaceSection(place: $place)
+
+                Section {
+                    Toggle(isOn: $focusTask) { Label("Focus task", systemImage: "star.fill") }.tint(Theme.amber)
+                }
+            }
+    }
+
+    /// Date, time, alarm and nudge stay out of the way until you want them.
+    private var dateToggle: some View {
+        Section {
+            Toggle(isOn: Binding(get: { showWhen }, set: { on in
+                whenOpen = on
+                if !on {
+                    hasDate = false
+                    dateTouched = true
+                    alarm = false
+                    nudge = false
+                }
+            })) { Label("Date and time", systemImage: "calendar.badge.clock") }
+        }
+    }
+
+    @ViewBuilder private var whenSections: some View {
                 Section("When") {
                     Toggle(isOn: Binding(get: { hasDate }, set: { hasDate = $0; dateTouched = true })) {
                         Label("Date", systemImage: "calendar")
@@ -173,12 +220,91 @@ struct AddSheet: View {
                     if (alarm || nudge) && !hasDate { Text("Alarms and nudges start at the reminder's time, so give it a date.") }
                 }
 
-                PlaceSection(place: $place)
+    }
 
-                Section {
-                    Toggle(isOn: $focusTask) { Label("Focus task", systemImage: "star.fill") }.tint(Theme.amber)
+    /// Places to Go: where, which section, found on the map, cuisine (restaurants), website and notes.
+    private func placeForm(_ root: Category) -> some View {
+        let family = [root] + store.categories.sections(of: root.id)
+        return Form {
+            Section("Where would you like to go?") {
+                TextField("Blue Bottle Coffee Oakland", text: $text, axis: .vertical)
+                    .font(.system(.title3, design: .rounded))
+                    .lineLimit(1...3)
+                    .focused($typing)
+                    .onChange(of: text) { _, _ in spotResults = [] }
+                Picker("List", selection: $categoryId) {
+                    ForEach(family) { c in Text(c.id == root.id ? "\(c.name) (general)" : c.name).tag(Optional(c.id)) }
                 }
+                if let f = spot {
+                    HStack {
+                        Image(systemName: "mappin.circle.fill").foregroundStyle(Theme.tide)
+                        VStack(alignment: .leading) {
+                            Text(f.spot.name).font(.subheadline.weight(.semibold))
+                            if let a = f.spot.address { Text(a).font(.caption).foregroundStyle(.secondary) }
+                        }
+                        Spacer()
+                        Button("Change") { spot = nil }.buttonStyle(.borderless).font(.caption)
+                    }
+                } else {
+                    Button {
+                        Task { await findSpots() }
+                    } label: {
+                        HStack {
+                            Label("Find it on the map", systemImage: "magnifyingglass")
+                            if finding { Spacer(); ProgressView() }
+                        }
+                    }
+                    .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty || finding)
+                    ForEach(Array(spotResults.enumerated()), id: \.offset) { _, f in
+                        Button {
+                            spot = f
+                            if text.trimmingCharacters(in: .whitespaces).isEmpty { text = f.spot.name }
+                            if website.isEmpty, let w = f.website { website = w }
+                            spotResults = []
+                        } label: {
+                            VStack(alignment: .leading) {
+                                Text(f.spot.name).foregroundStyle(.primary)
+                                if let a = f.spot.address { Text(a).font(.caption).foregroundStyle(.secondary) }
+                            }
+                        }
+                    }
+                }
+            } footer: {
+                if spot == nil { Text("Not picked? It's found on the map for you when you add it.") }
             }
+
+            Section {
+                if category?.isRestaurants ?? false {
+                    HStack {
+                        TextField("Cuisine (Thai, Pizza…)", text: $cuisine)
+                        Menu {
+                            ForEach(Spots.cuisines, id: \.self) { c in Button(c) { cuisine = c } }
+                        } label: { Image(systemName: "fork.knife") }
+                        .accessibilityLabel("Pick a cuisine")
+                    }
+                }
+                TextField("Website", text: $website)
+                    .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                TextField("Notes", text: $placeNotes, axis: .vertical).lineLimit(2...6)
+            }
+
+            dateToggle
+            if showWhen { whenSections }
+
+            Section {
+                Toggle(isOn: $focusTask) { Label("Focus task", systemImage: "star.fill") }.tint(Theme.amber)
+            }
+        }
+    }
+
+    private func findSpots() async {
+        let q = text.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return }
+        finding = true
+        defer { finding = false }
+        let near = Spots.center(store.reminders.filter { store.isPlaces($0.categoryId) })
+        spotResults = await Spots.search(q, near: near)
+        if spotResults.isEmpty { store.toast = "Couldn't find “\(q)” on the map" }
     }
 
     /// `day` with the time of day from `time`.
@@ -214,18 +340,33 @@ struct AddSheet: View {
         }
         if MediaKind(category) != nil {
             let c = creator.trimmingCharacters(in: .whitespaces)
+            let y = Int(year).flatMap { (1000...2200).contains($0) ? $0 : nil }
             let added: Reminder?
-            if let p = picked { added = await store.addMedia(p, categoryId: categoryId) }
+            if var p = picked {
+                if p.year == nil { p.year = y }
+                added = await store.addMedia(p, categoryId: categoryId)
+            }
             // Searched, and none was right: as typed. Not searched: the server looks it up.
-            else if searched { added = await store.addMediaAsTyped(t, creator: c, categoryId: categoryId) }
-            else { added = await store.add(t, categoryId: categoryId, creator: c) }
+            else if searched { added = await store.addMediaAsTyped(t, creator: c, year: y, categoryId: categoryId) }
+            else { added = await store.add(t, categoryId: categoryId, creator: c, year: y) }
             if added != nil { dismiss() }
             return
         }
+        let isPlace = placesRoot != nil
         // The server reads dates from the text; a date you picked yourself wins.
         guard let r = await store.add(t, categoryId: categoryId, creator: creator, focused: focusTask,
-                                      day: !dateTouched && hasDate && allDay ? due : nil) else { return }
+                                      day: !dateTouched && hasDate && allDay ? due : nil,
+                                      locate: !isPlace || spot == nil) else { return }
         var f: [String: Any] = [:]
+        if isPlace {
+            if let spot { f["spot"] = spot.spot.json }
+            let w = website.trimmingCharacters(in: .whitespaces)
+            if !w.isEmpty { f["url"] = w.hasPrefix("http") ? w : "https://\(w)" }
+            let c = cuisine.trimmingCharacters(in: .whitespaces)
+            if !c.isEmpty, category?.isRestaurants ?? false { f["cuisine"] = c }
+            let n = placeNotes.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !n.isEmpty { f["notes"] = n }
+        }
         if dateTouched {
             f["dueAt"] = hasDate ? API.iso(allDay ? atAllDayTime(due) : due) : NSNull()
             f["allDay"] = hasDate && allDay

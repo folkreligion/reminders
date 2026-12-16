@@ -144,6 +144,8 @@ struct SettingsView: View {
                 Text("Reminders without a time go off at this time on their day. Early alerts like “1 day before” use it too.")
             }
 
+            HomeSectionsSettings()
+
             Section {
                 if let address = store.me?.inboxEmail {
                     LabeledContent("Send to") {
