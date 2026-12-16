@@ -752,15 +752,15 @@ export function refreshSearchLinks(head: MediaHead, _title?: string): MediaHead 
  * list, or a title plus the author typed in its own box → title, and notes
  * with the author (the lookup adds real links when it finds the book).
  */
-export function mediaFromTyped(text: string, kind: Kind = "book", creator?: string | null): { title: string; notes: string } | null {
+export function mediaFromTyped(text: string, kind: Kind = "book", creator?: string | null, year?: number | null): { title: string; notes: string } | null {
   // Only books split on "by": movie titles use it too ("Stand by Me").
   const split = creator?.trim()
     ? { title: text.trim(), creator: creator.trim() }
     : kind === "book"
       ? splitByAuthor(text)
       : { title: text.trim(), creator: null };
-  if (!split.creator || !split.title) return null;
-  const h = refreshSearchLinks({ kind, creator: split.creator, year: null, links: [] }, split.title);
+  if ((!split.creator && !year) || !split.title) return null;
+  const h = refreshSearchLinks({ kind, creator: split.creator, year: year ?? null, links: [] }, split.title);
   return { title: split.title, notes: joinMediaNotes(h, "") };
 }
 export const bookFromTyped = (text: string) => mediaFromTyped(text, "book");
@@ -775,3 +775,60 @@ export function mediaKindOf(c: { kind: string; name: string } | null | undefined
   return null;
 }
 export const isBookCategory = (c: { kind: string; name: string } | null | undefined) => mediaKindOf(c) === "book";
+
+export type CoverChoice = { url: string; source: string };
+
+/**
+ * Covers or posters to choose from for a title: other editions of a book
+ * (Open Library, Google Books), artwork from Apple's catalog for movies, shows
+ * and albums, and the Wikipedia picture. Only ones whose title matches.
+ */
+export async function findCovers(title: string, kind: Kind, creator: string | null, f: Fetch = fetch): Promise<CoverChoice[]> {
+  const out: CoverChoice[] = [];
+  const add = (url: string | null | undefined, source: string) => {
+    const u = https(url);
+    if (u && !out.some((c) => c.url === u)) out.push({ url: u, source });
+  };
+  const fits = (t: string) => titleSimilarity(title, t) >= 0.6;
+  const q = creator ? `${title} ${creator}` : title;
+  const jobs: Promise<void>[] = [];
+  if (kind === "book") {
+    jobs.push(
+      (async () => {
+        const url =
+          `https://openlibrary.org/search.json?title=${encodeURIComponent(title)}&limit=3&fields=key,title,cover_i` +
+          (creator ? `&author=${encodeURIComponent(creator)}` : "");
+        const data = (await getJson(f, url, 4000)) as { docs?: { key: string; title: string; cover_i?: number }[] } | null;
+        const docs = (data?.docs ?? []).filter((d) => fits(d.title));
+        for (const d of docs) if (d.cover_i) add(`https://covers.openlibrary.org/b/id/${d.cover_i}-L.jpg`, "Open Library");
+        const work = docs.find((d) => d.key?.startsWith("/works/"));
+        if (!work) return;
+        const eds = (await getJson(f, `https://openlibrary.org${work.key}/editions.json?limit=50`, 5000)) as { entries?: { covers?: number[] }[] } | null;
+        for (const e of eds?.entries ?? []) for (const id of e.covers ?? []) if (id > 0) add(`https://covers.openlibrary.org/b/id/${id}-L.jpg`, "Open Library");
+      })(),
+      (async () => {
+        const key = typeof process !== "undefined" ? process.env?.GOOGLE_BOOKS_API_KEY : undefined;
+        const url =
+          `https://www.googleapis.com/books/v1/volumes?maxResults=20&printType=books&q=${encodeURIComponent(creator ? `intitle:${title} inauthor:${creator}` : `intitle:${title}`)}` +
+          "&fields=items(volumeInfo(title,imageLinks/thumbnail))" +
+          (key ? `&key=${key}` : "");
+        const data = (await getJson(f, url, 4000)) as { items?: { volumeInfo: { title: string; imageLinks?: { thumbnail?: string } } }[] } | null;
+        for (const it of data?.items ?? []) if (fits(it.volumeInfo.title)) add(it.volumeInfo.imageLinks?.thumbnail?.replace("&edge=curl", ""), "Google Books");
+      })(),
+    );
+  } else {
+    jobs.push(
+      (async () => {
+        for (const it of await searchItunes(f, q, kind)) if (it.cover && fits(it.title)) add(it.cover, kind === "music" ? "Apple Music" : "Apple TV");
+        if (creator) for (const it of await searchItunes(f, title, kind)) if (it.cover && fits(it.title)) add(it.cover, kind === "music" ? "Apple Music" : "Apple TV");
+      })(),
+    );
+  }
+  jobs.push(
+    (async () => {
+      for (const w of await searchWikipedia(f, `${title} ${KIND_WORD[kind]}`)) if (w.cover && fits(w.title) && family(w.kind) === family(kind)) add(w.cover, "Wikipedia");
+    })(),
+  );
+  await Promise.all(jobs);
+  return out.slice(0, 30);
+}

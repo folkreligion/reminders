@@ -25,6 +25,8 @@ const Body = z.object({
   notes: z.string().max(5000).optional(),
   // Books/movies/TV: the author or director, typed in its own box.
   creator: z.string().trim().max(200).optional(),
+  // Books/movies/TV: the year, typed in its own box.
+  year: z.number().int().min(1000).max(2200).optional(),
   // Added from a day's list (Today, a calendar day): used only when the text has no date.
   day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   // A subtask of this reminder.
@@ -61,6 +63,7 @@ export const POST = handler(async (req: Request) => {
     notes,
     title,
     creator: parsed.data.creator,
+    year: parsed.data.year,
     day: parsed.data.day,
     parentId: parsed.data.parentId,
     cover,

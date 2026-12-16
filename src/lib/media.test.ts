@@ -143,3 +143,29 @@ test("a picked upcoming movie gets its release day from Wikidata", async () => {
   const done = await completeMedia({ title: "Future Film", creator: "Someone", year: thisYear + 1, kind: "movie", cover: null, links: [] }, f);
   assert.equal(done.release, `${thisYear + 1}-04-24`);
 });
+
+import { isRestaurants } from "./restaurants";
+import { homeLayout } from "./home";
+
+test("restaurant sections are told apart from other places", () => {
+  const c = (name: string) => ({ id: name, name, parentId: "p" });
+  for (const n of ["Restaurants", "Places to eat", "Coffee shops", "Bars", "Brunch spots", "Cafés"]) assert.equal(isRestaurants(c(n)), true, n);
+  for (const n of ["Parks", "Museums", "Shops", "Hikes", "Beaches"]) assert.equal(isRestaurants(c(n)), false, n);
+});
+
+test("home sections take their categories out of Categories", () => {
+  const cats = [
+    { id: "a", parentId: null, position: 0, kind: "normal" as const },
+    { id: "house", parentId: null, position: 1, kind: "normal" as const },
+    { id: "kitchen", parentId: "house", position: 0, kind: "normal" as const },
+    { id: "media", parentId: null, position: 2, kind: "media" as const },
+    { id: "recipes", parentId: null, position: 3, kind: "recipes" as const },
+  ];
+  const def = homeLayout(cats, {});
+  assert.deepEqual(def.collections.map((c) => c.id), ["media", "recipes"]);
+  assert.deepEqual(def.plain.map((c) => c.id), ["a", "house"]);
+  const mine = homeLayout(cats, { homeCollections: ["recipes", "a"], homeGroups: [{ id: "g1", name: "House", ids: ["kitchen", "gone"] }] });
+  assert.deepEqual(mine.collections.map((c) => c.id), ["recipes", "a"]);
+  assert.deepEqual(mine.groups[0].items.map((c) => c.id), ["kitchen"]);
+  assert.deepEqual(mine.plain.map((c) => c.id), []);
+});

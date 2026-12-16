@@ -1,7 +1,7 @@
 "use client";
 import type { CategoryDTO, Place, ReminderDTO, Spot } from "@/lib/types";
 import type { Recurrence } from "@/lib/recurrence";
-import type { Kind, Link, Suggestion } from "@/lib/lookup";
+import type { CoverChoice, Kind, Link, Suggestion } from "@/lib/lookup";
 
 async function req<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
@@ -50,7 +50,7 @@ export const api = {
   add: (
     text: string,
     categoryId: string | null,
-    extra: { title?: string; notes?: string; creator?: string; day?: string; parentId?: string; cover?: string; media?: MediaPick; exact?: boolean; release?: string } = {},
+    extra: { title?: string; notes?: string; creator?: string; year?: number; day?: string; parentId?: string; cover?: string; media?: MediaPick; exact?: boolean; release?: string } = {},
   ) =>
     req<ReminderDTO>("/api/reminders", { method: "POST", body: JSON.stringify({ text, categoryId, ...extra }) }),
   update: (id: string, patch: Patch) =>
@@ -72,6 +72,8 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ url, text, categoryId }),
     }),
+  covers: (q: string, kind: Kind, creator = "") =>
+    req<{ covers: CoverChoice[] }>(`/api/media/covers?q=${encodeURIComponent(q)}&kind=${kind}&creator=${encodeURIComponent(creator)}`),
   searchMedia: (q: string, kind: Kind, creator: string) =>
     req<{ results: Suggestion[] }>(`/api/media/search?${new URLSearchParams({ q, kind, creator })}`),
   completeMedia: (media: MediaPick) => req<{ media: Suggestion; notes: string }>("/api/media/complete", { method: "POST", body: JSON.stringify({ media }) }),

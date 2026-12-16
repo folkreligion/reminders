@@ -71,6 +71,7 @@ export const PATCH = handler(async (req: Request, { params }: Ctx) => {
 export const DELETE = handler(async (_req: Request, { params }: Ctx) => {
   const u = await requireUser();
   const { id } = await params;
-  if (!(await deleteReminder(u.id, id))) throw new HttpError(404, "Not found");
+  // Already gone counts as deleted (e.g. sent twice, or from another device).
+  await deleteReminder(u.id, id);
   return Response.json({ ok: true });
 });

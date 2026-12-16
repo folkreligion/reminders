@@ -124,7 +124,7 @@ export function PlacesMap({ items, onOpen, height = 300 }: { items: ReminderDTO[
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
 /** Where a place is and its website, in its details. */
-export function SpotField({ r, onPatch, field, near }: { r: ReminderDTO; onPatch: (p: Patch) => void; field: string; near: { lat: number; lng: number } | null }) {
+export function SpotField({ r, onPatch, field, near, showCuisine = true }: { r: ReminderDTO; onPatch: (p: Patch) => void; field: string; near: { lat: number; lng: number } | null; showCuisine?: boolean }) {
   const [q, setQ] = useState("");
   const [found, setFound] = useState<FoundSpot[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -168,8 +168,8 @@ export function SpotField({ r, onPatch, field, near }: { r: ReminderDTO; onPatch
               <button
                 className="w-full px-3 py-2 text-left hover:bg-black/5 dark:hover:bg-white/5"
                 onClick={() => {
-                  onPatch({ spot: f.spot, ...(f.website && !r.url ? { url: f.website } : {}), ...(f.cuisine && !r.cuisine ? { cuisine: f.cuisine } : {}) });
-                  if (f.cuisine && !r.cuisine) setCuisine(f.cuisine);
+                  onPatch({ spot: f.spot, ...(f.website && !r.url ? { url: f.website } : {}), ...(showCuisine && f.cuisine && !r.cuisine ? { cuisine: f.cuisine } : {}) });
+                  if (showCuisine && f.cuisine && !r.cuisine) setCuisine(f.cuisine);
                   if (f.website && !r.url) setUrl(f.website);
                   setFound(null);
                   setQ("");
@@ -182,7 +182,7 @@ export function SpotField({ r, onPatch, field, near }: { r: ReminderDTO; onPatch
           ))}
         </ul>
       )}
-      <label className="block">
+      {showCuisine && <label className="block">
         <span className="mb-1 block text-xs font-medium text-neutral-500">Cuisine</span>
         <input
           value={cuisine}
@@ -193,13 +193,13 @@ export function SpotField({ r, onPatch, field, near }: { r: ReminderDTO; onPatch
           }}
           onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
           list="cuisines"
-          placeholder="e.g. Thai (for restaurants)"
+          placeholder="e.g. Thai"
           className={`${field} w-full`}
         />
         <datalist id="cuisines">
           {CUISINES.map((c) => <option key={c} value={c} />)}
         </datalist>
-      </label>
+      </label>}
       <label className="block">
         <span className="mb-1 block text-xs font-medium text-neutral-500">Website</span>
         <input

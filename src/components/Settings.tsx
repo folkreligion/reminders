@@ -11,6 +11,7 @@ import { api } from "./api";
 import { ChevronLeft, TrashIcon } from "./Icons";
 import { clockLabel } from "@/lib/alerts";
 import { savePrefs, setAllDayTime, usePrefs } from "./prefs";
+import { HomeSectionEditor, HomeSectionsSettings, type HomeEdit } from "./HomeSections";
 
 type Me = {
   email: string;
@@ -25,6 +26,7 @@ type Me = {
 export default function Settings() {
   const [me, setMe] = useState<Me | null>(null);
   const [cats, setCats] = useState<CategoryDTO[]>([]);
+  const [homeEdit, setHomeEdit] = useState<HomeEdit | null>(null);
 
   const load = useCallback(async () => {
     const [m, c] = await Promise.all([fetch("/api/me").then((r) => r.json()), api.categories()]);
@@ -85,6 +87,26 @@ export default function Settings() {
           <Tip ex="pay rent on the 1st every month #home !nag">All together</Tip>
         </ul>
         <p className="mt-3 text-xs text-neutral-500">Without a #category, reminders go to your Inbox. A date with no time reminds you at {clockLabel(me.allDayTime)} (change it above). Tap a notification to snooze it or mark it done.</p>
+      </Section>
+
+      <Section title="Home page">
+        <HomeSectionsSettings categories={cats} onEdit={setHomeEdit} />
+        <p className="mt-3 text-xs text-neutral-500">
+          Choose what’s under Collections, and make sections of your own (like a “House” section with its rooms) that show
+          as a row of buttons on the home page, the way Media does.
+        </p>
+        {homeEdit && (
+          <HomeSectionEditor
+            edit={homeEdit}
+            categories={cats}
+            onClose={() => setHomeEdit(null)}
+            onNewCategory={async (name) => {
+              const c = await api.addCategory(name);
+              setCats((cs) => [...cs, c]);
+              return c;
+            }}
+          />
+        )}
       </Section>
 
       <Section title="Categories">
@@ -565,6 +587,7 @@ function Categories({ cats, setCats }: { cats: CategoryDTO[]; setCats: (c: Categ
                 <option value="places">Places to go</option>
                 <option value="recipes">Recipes</option>
                 <option value="groceries">Groceries</option>
+                <option value="notes">Notes</option>
               </select>
               {!hasSections && (
                 <select

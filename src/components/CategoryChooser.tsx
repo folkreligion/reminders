@@ -1,8 +1,9 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { isCollection, type CategoryDTO } from "@/lib/types";
 import { CatIcon } from "./CatIcon";
 import { InboxIcon } from "./Icons";
+import { Popover } from "./Popover";
 
 const tops = (cats: CategoryDTO[]) => cats.filter((c) => !c.parentId).sort((a, b) => a.position - b.position);
 const subs = (cats: CategoryDTO[], id: string) => cats.filter((c) => c.parentId === id).sort((a, b) => a.position - b.position);
@@ -66,6 +67,7 @@ function Chip({ children, on, onClick, small }: { children: React.ReactNode; on:
 export function ListMenu({ categories, value, onChange, familyOf }: { categories: CategoryDTO[]; value: string | null; onChange: (id: string | null) => void; familyOf?: string | null }) {
   const [open, setOpen] = useState(false);
   const [peek, setPeek] = useState<string | null>(null);
+  const btn = useRef<HTMLButtonElement>(null);
   const current = categories.find((c) => c.id === value) ?? null;
   const family = familyOf ? categories.find((c) => c.id === familyOf) : null;
   const pick = (id: string | null) => {
@@ -77,6 +79,7 @@ export function ListMenu({ categories, value, onChange, familyOf }: { categories
   return (
     <span className="relative shrink-0">
       <button
+        ref={btn}
         type="button"
         onClick={() => setOpen((o) => !o)}
         aria-label="Where it goes"
@@ -88,9 +91,7 @@ export function ListMenu({ categories, value, onChange, familyOf }: { categories
         <span className="opacity-50">▾</span>
       </button>
       {open && (
-        <>
-          <span className="fixed inset-0 z-30" onClick={() => setOpen(false)} />
-          <div className="absolute right-0 z-40 mt-1 max-h-80 w-60 overflow-y-auto rounded-2xl bg-white p-1.5 shadow-xl ring-1 ring-black/5 dark:bg-[#13233a] dark:ring-white/10">
+        <Popover anchor={btn.current} onClose={() => setOpen(false)} width={260} align="end" className="p-1.5">
             {family ? (
               [family, ...subs(categories, family.id)].map((c, i) => (
                 <button key={c.id} type="button" onClick={() => pick(c.id)} className={`${row} ${i ? "pl-6" : "font-semibold"}`}>
@@ -132,8 +133,7 @@ export function ListMenu({ categories, value, onChange, familyOf }: { categories
                 })}
               </>
             )}
-          </div>
-        </>
+        </Popover>
       )}
     </span>
   );

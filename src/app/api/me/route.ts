@@ -24,7 +24,15 @@ const PrefsPatch = z
     }),
     leftoverDays: z.number().int().min(1).max(30),
     homeTiles: z.array(z.string().max(30)).max(30),
-    homeCards: z.array(z.string().max(30)).max(10),
+    homeCards: z.array(z.string().max(40)).max(40),
+    homeGroups: z.array(z.object({ id: z.string().regex(/^[a-z0-9]{1,20}$/), name: z.string().trim().min(1).max(60), ids: z.array(z.string().uuid()).max(100) })).max(20),
+    homeCollections: z.array(z.string().uuid()).max(100),
+    sorts: z
+      .record(
+        z.string().max(60),
+        z.object({ order: z.enum(["manual", "due", "newest", "oldest", "title", "category", "cuisine"]), triggeredFirst: z.boolean(), grouped: z.boolean() }),
+      )
+      .refine((r) => Object.keys(r).length <= 300),
   })
   .partial();
 

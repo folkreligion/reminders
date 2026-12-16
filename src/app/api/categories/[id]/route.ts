@@ -12,7 +12,7 @@ const Patch = z
     name: z.string().trim().min(1).max(60),
     color: z.string().regex(/^#[0-9a-f]{6}$/i),
     position: z.number().int().min(0),
-    kind: z.enum(["normal", "list", "kitchen", "longterm", "recipes", "places", "media", "groceries", "daily"]),
+    kind: z.enum(["normal", "list", "kitchen", "longterm", "recipes", "places", "media", "groceries", "daily", "notes"]),
     subLayout: z.enum(["list", "row"]),
     // Make it a section of another category, or top-level again with null.
     parentId: z.string().uuid().nullable(),

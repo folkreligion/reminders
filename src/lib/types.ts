@@ -85,8 +85,8 @@ export type Place = {
 /** normal: dated reminders · list: dates hidden · kitchen: leftovers and food that expires ·
  * the rest are collections with their own page: long-term goals, recipes, places to go,
  * media (screenshots of books, shows, things to buy…), groceries (sorted by aisle), daily. */
-export type CategoryKind = "normal" | "list" | "kitchen" | "longterm" | "recipes" | "places" | "media" | "groceries" | "daily";
-export const COLLECTION_KINDS: CategoryKind[] = ["longterm", "daily", "media", "places", "recipes", "groceries", "kitchen"];
+export type CategoryKind = "normal" | "list" | "kitchen" | "longterm" | "recipes" | "places" | "media" | "groceries" | "daily" | "notes";
+export const COLLECTION_KINDS: CategoryKind[] = ["longterm", "daily", "media", "places", "recipes", "groceries", "kitchen", "notes"];
 export const isCollection = (k: CategoryKind) => COLLECTION_KINDS.includes(k);
 
 /** Settings kept on the account, so every device and browser shares them. */
@@ -110,4 +110,13 @@ export type Prefs = {
   /** Home page order, arranged by dragging: the list tiles, and the cards. */
   homeTiles?: string[];
   homeCards?: string[];
+  /** Your own home sections ("House"), each showing the categories put in it. */
+  homeGroups?: HomeGroup[];
+  /** What the Collections card shows (default: every collection). */
+  homeCollections?: string[];
+  /** Sort choices for each list or category page ("c/<id>", "today"…). */
+  sorts?: Record<string, { order: string; triggeredFirst: boolean; grouped: boolean }>;
 };
+
+/** A home page card of your own, like Media: its name and the categories in it. */
+export type HomeGroup = { id: string; name: string; ids: string[] };

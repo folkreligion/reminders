@@ -89,8 +89,10 @@ const COLLECTIONS: { kind: CategoryKind; name: string; icon: string; color: stri
   { kind: "recipes", name: "Recipes", icon: "chef", color: "#ea580c" },
   { kind: "groceries", name: "Groceries", icon: "basket", color: "#0f8b8d" },
   { kind: "kitchen", name: "Leftovers", icon: "kitchen", color: "#e4572e" },
+  { kind: "notes", name: "Notes", icon: "notebook", color: "#ca8a04" },
 ];
-const SEED_VERSION = 3;
+// Version 4: Notes.
+const SEED_VERSION = 4;
 
 export async function ensureCollections(user: User) {
   if ((user.prefs?.seeded ?? 0) >= SEED_VERSION) return false;
@@ -217,7 +219,7 @@ export async function resolveCategoryTag(userId: string, tag: string, contextId?
 export async function createFromText(
   user: User,
   text: string,
-  opts: { source?: string; categoryId?: string | null; notes?: string; title?: string; creator?: string; day?: string; parentId?: string | null; cover?: string | null; url?: string | null; exact?: boolean; release?: string | null } = {},
+  opts: { source?: string; categoryId?: string | null; notes?: string; title?: string; creator?: string; day?: string; parentId?: string | null; cover?: string | null; url?: string | null; exact?: boolean; release?: string | null; year?: number | null } = {},
 ) {
   const parsed = parseReminder(text, { timezone: user.timezone, allDayTime: user.allDayTime });
   // No date typed, but added from a day's list: that day, as an all-day reminder.
@@ -247,7 +249,15 @@ export async function createFromText(
           storage: /pantry/i.test(category.name) || /pantry/i.test((await parentName(category)) ?? "") ? "pantry" : undefined,
         })
       : null;
-  let title = ((kitchen && ownTitle ? kitchen.title : ownTitle) || opts.title?.trim() || parsed.title).slice(0, 500);
+  // A note: its words as typed ("call about the lease Friday" is a note, not a reminder).
+  if (category?.kind === "notes") {
+    parsed.dueAt = null;
+    parsed.recurrence = null;
+    parsed.nag = false;
+    parsed.alarm = false;
+    parsed.title = text.replace(/(^|\s)#[\p{L}\p{N}_/-]+/gu, " ").replace(/\s{2,}/g, " ").trim() || parsed.title;
+  }
+  let title = ((kitchen && ownTitle ? kitchen.title : category?.kind === "notes" ? parsed.title : ownTitle) || opts.title?.trim() || parsed.title).slice(0, 500);
   // "Chicken tikka https://…": the link is kept as the reminder's link, not in its name.
   const typedUrl = findUrl(text);
   if (typedUrl && title.includes(typedUrl) && title.replace(typedUrl, "").trim()) title = title.replace(typedUrl, "").replace(/\s{2,}/g, " ").trim();
@@ -258,7 +268,7 @@ export async function createFromText(
   let cover: string | null = opts.cover ?? null;
   let release: string | null = opts.release ?? null;
   if (ownTitle && !notes && (media || opts.creator?.trim())) {
-    const m = mediaFromTyped(title, media ?? "book", opts.creator);
+    const m = mediaFromTyped(title, media ?? "book", opts.creator, opts.year);
     if (m) ({ title, notes } = m);
     // Look it up: its real pages (Google Books, Wikipedia, IMDb) and cover.
     // A slow source doesn't hold up adding it.
@@ -269,7 +279,7 @@ export async function createFromText(
     ]);
     if (found) {
       if (similarity(found.title, title) >= 0.9) title = found.title;
-      notes = matchNotes({ ...found, creator: creator ?? found.creator });
+      notes = matchNotes({ ...found, creator: creator ?? found.creator, year: opts.year ?? found.year });
       cover = found.cover;
       release ??= found.release ?? null;
     }

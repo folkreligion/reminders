@@ -71,6 +71,8 @@ final class Store {
             async let c = API.get([Category].self, "/api/categories")
             async let m = API.get(Me.self, "/api/me")
             (reminders, categories, me) = try await (r, c, m)
+            // A reload that started before a delete finished mustn't bring it back.
+            if !deleting.isEmpty { reminders.removeAll { deleting.contains($0.id) || deleting.contains($0.parentId ?? "") } }
             if me?.timezone != TimeZone.current.identifier {
                 // Keep the server's time zone in step with the phone's.
                 _ = try? await API.send("/api/me", method: "PATCH", body: ["timezone": TimeZone.current.identifier])
@@ -254,11 +256,26 @@ final class Store {
         toast = "Snoozed until \(until.formatted(date: .omitted, time: .shortened))"
     }
 
+    /// Reminders being deleted right now, kept out of any reload that overlaps.
+    private var deleting: Set<String> = []
+
     func delete(_ r: Reminder) async {
-        reminders.removeAll { $0.id == r.id }
+        deleting.insert(r.id)
+        reminders.removeAll { $0.id == r.id || $0.parentId == r.id }
         do {
             try await API.send("/api/reminders/\(r.id)", method: "DELETE")
-        } catch { show(error) }
+        } catch {
+            // Didn't delete: show it again.
+            deleting.remove(r.id)
+            show(error)
+            await load()
+            return
+        }
+        // Keep hiding it a little longer, for a reload that started before the delete.
+        Task {
+            try? await Task.sleep(for: .seconds(15))
+            deleting.remove(r.id)
+        }
         reschedule()
     }
 

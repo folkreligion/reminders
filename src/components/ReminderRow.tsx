@@ -1,5 +1,7 @@
 "use client";
 import { useRef, useState } from "react";
+import { Globe, Navigation } from "lucide-react";
+import { isRestaurants } from "@/lib/restaurants";
 import { describeRecurrence } from "@/lib/recurrence";
 import type { CategoryDTO, PhotoDTO, ReminderDTO } from "@/lib/types";
 import type { Patch } from "./api";
@@ -21,7 +23,7 @@ import { STORAGE_ICON, STORAGE_LABEL } from "@/lib/kitchen";
 import { catLabel, treeOrder } from "@/lib/category-tree";
 import { hasActiveTimer, SnoozeMenu, TimerBadge } from "./snooze";
 import { CREATOR_LABEL, mediaKindOf, joinMediaNotes, notesPreview, rowLinks, refreshSearchLinks, splitByAuthor, splitMediaNotes, type Kind, type Suggestion } from "@/lib/lookup";
-import { CoverSlot, MediaSearch } from "./MediaPicker";
+import { CoverPicker, CoverSlot, MediaSearch } from "./MediaPicker";
 import { api, toPick } from "./api";
 
 type Props = {
@@ -46,8 +48,10 @@ type Props = {
   onImportRecipe?: (url?: string) => Promise<void>;
   /** Drag handle, when the list is in "my order". */
   handle?: React.ReactNode;
-  /** Smaller row (Places to Go). */
+  /** One-line row (Places to Go): name, then directions and website buttons. */
   compact?: boolean;
+  /** Restaurants: the kind of food beside the name. */
+  showCuisine?: boolean;
 };
 
 const SWIPE = 80;
@@ -118,7 +122,7 @@ export function ReminderRow(props: Props) {
         className={`relative rounded-xl bg-white dark:bg-[#13233a] ${dx ? "" : "transition-transform"}`}
       >
         {overdue && <span className="absolute inset-y-1.5 left-0 w-1 rounded-full bg-[#e4572e]" aria-hidden />}
-        <div className={`group flex gap-3 px-2.5 ${isMedia ? "items-center py-2" : props.compact ? "items-start py-1" : "items-start py-2"}`}>
+        <div className={`group flex ${isMedia ? "items-center gap-3 px-2.5 py-2" : props.compact ? "items-center gap-2 px-2.5 py-1" : "items-start gap-3 px-2.5 py-2"}`}>
           {props.handle && <span className="-ml-2 -mr-2 mt-0.5">{props.handle}</span>}
           <button
             onClick={() => onPatch({ completed: !done })}
@@ -142,12 +146,33 @@ export function ReminderRow(props: Props) {
               <img src={r.cover} alt="" loading="lazy" className="h-12 w-8 rounded object-cover shadow-sm ring-1 ring-black/10 dark:ring-white/10" />
             </button>
           )}
-          {!isMedia && <button className="min-w-0 flex-1 text-left" onClick={() => onOpen(!open)}>
+          {!isMedia && props.compact && (
+            <>
+              <button className="flex min-w-0 flex-1 items-center gap-2 text-left" onClick={() => onOpen(!open)}>
+                <span className={`min-w-0 truncate text-sm ${done ? "text-neutral-400 line-through" : "font-medium"}`}>{r.title}</span>
+                {props.showCuisine && r.cuisine && (
+                  <span className="shrink-0 rounded-full bg-amber-50 px-1.5 py-px text-[11px] font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-200">{r.cuisine}</span>
+                )}
+                {r.dueAt && !done && <span className={`shrink-0 text-[11px] ${overdue ? "font-medium text-red-600" : "text-neutral-500"}`}>{dueLabel(r.dueAt, r.allDay)}</span>}
+              </button>
+              {r.spot && (
+                <a href={directionsUrl(r)} target="_blank" rel="noopener noreferrer" aria-label={`Directions to ${r.title}`} title={r.spot.address ?? "Directions"} className="shrink-0 rounded-lg p-1.5 text-teal-700 hover:bg-teal-50 dark:text-teal-300 dark:hover:bg-teal-950">
+                  <Navigation size={15} aria-hidden />
+                </a>
+              )}
+              {r.url && (
+                <a href={r.url} target="_blank" rel="noopener noreferrer" aria-label={`Website for ${r.title}`} title={r.url} className="shrink-0 rounded-lg p-1.5 text-teal-700 hover:bg-teal-50 dark:text-teal-300 dark:hover:bg-teal-950">
+                  <Globe size={15} aria-hidden />
+                </a>
+              )}
+            </>
+          )}
+          {!isMedia && !props.compact && <button className="min-w-0 flex-1 text-left" onClick={() => onOpen(!open)}>
             <div className={`${props.compact ? "text-sm" : "text-[15px]"} leading-snug ${done ? "text-neutral-400 line-through" : ""}`}>
               {r.title}
               {overdue && <span className="ml-2 rounded-full bg-[#e4572e] px-1.5 py-px align-middle text-[10px] font-bold uppercase tracking-wide text-white">Due</span>}
             </div>
-            <Meta r={r} kind={cat?.kind} cat={showCategory ? cat : null} catName={cat ? catLabel(cat, categories) : ""} overdue={overdue} />
+            <Meta r={r} kind={cat?.kind} cat={showCategory ? cat : null} rowCat={cat} catName={cat ? catLabel(cat, categories) : ""} overdue={overdue} />
             {steps.length > 0 && (
               <div className="mt-0.5 text-xs font-medium text-teal-700 dark:text-teal-400">
                 ☑ {stepsDone}/{steps.length} steps
@@ -181,7 +206,7 @@ export function ReminderRow(props: Props) {
               )}
             </div>
           )}
-          <div className="relative">
+          <div className={`relative ${props.compact ? "hidden md:block" : ""}`}>
             <button
               onClick={() => setPicking((p) => !p)}
               aria-label="Move to category"
@@ -248,9 +273,9 @@ function MediaBody({ r, kind, done, overdue, catName, onOpen, onAbout }: {
   onAbout: () => void;
 }) {
   const head = splitMediaNotes(r.notes).head;
-  // Books: the author. Movies and shows: the year and director. Music: artist and year.
+  // Books: the author and year. Movies and shows: the year and director. Music: artist and year.
   const by =
-    kind === "book" ? (head?.creator ? `by ${head.creator}` : "")
+    kind === "book" ? [head?.creator ? `by ${head.creator}` : "", head?.year].filter(Boolean).join(" · ")
     : kind === "music" ? [head?.creator, head?.year].filter(Boolean).join(" · ")
     : [head?.year, head?.creator].filter(Boolean).join(" · ");
   // A movie not out yet: the day it comes out.
@@ -298,7 +323,7 @@ function mediaLine(notes: string): string | null {
   return head.kind === "book" ? (head.creator ? `by ${head.creator}` : "") : head.year ? String(head.year) : "";
 }
 
-function Meta({ r, kind, cat, catName, overdue }: { r: ReminderDTO; kind?: string; cat: CategoryDTO | null; catName: string; overdue: boolean }) {
+function Meta({ r, kind, cat, rowCat, catName, overdue }: { r: ReminderDTO; kind?: string; cat: CategoryDTO | null; rowCat?: CategoryDTO | null; catName: string; overdue: boolean }) {
   if (!r.dueAt && !r.expiresOn && !cat && !r.nag && !r.alarm && !r.place && !r.spot && !r.url && !r.cuisine && !r.focused && r.source !== "email" && !r.notes) return null;
   return (
     <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-neutral-500">
@@ -316,7 +341,7 @@ function Meta({ r, kind, cat, catName, overdue }: { r: ReminderDTO; kind?: strin
       {r.place && (
         <span title={r.place.address}>📍 {r.place.on === "arrive" ? "Arriving at" : "Leaving"} {r.place.name}</span>
       )}
-      {r.cuisine && <span className="font-medium text-neutral-600 dark:text-neutral-300">🍽 {r.cuisine}</span>}
+      {r.cuisine && isRestaurants(cat ?? rowCat) && <span className="font-medium text-neutral-600 dark:text-neutral-300">{r.cuisine}</span>}
       {r.spot && (
         <a href={directionsUrl(r)} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="font-medium text-teal-700 hover:underline dark:text-teal-300" title={r.spot.address}>
           📍 Directions
@@ -375,6 +400,7 @@ function MatchBlock({ r, kind, creator, rest, onPatch }: { r: ReminderDTO; kind:
   const [who, setWho] = useState(creator);
   const [picked, setPicked] = useState<Suggestion | null>(null);
   const [busy, setBusy] = useState(false);
+  const [choosing, setChoosing] = useState(false);
   const use = async () => {
     if (!picked) return;
     setBusy(true);
@@ -398,15 +424,29 @@ function MatchBlock({ r, kind, creator, rest, onPatch }: { r: ReminderDTO; kind:
   return (
     <div className="space-y-2">
       <div className="flex items-end gap-3">
-        <CoverSlot src={r.cover} kind={kind} size="lg" />
-        <button
-          type="button"
-          onClick={() => setSearching((v) => !v)}
-          className="rounded-full bg-black/5 px-3 py-1.5 text-sm font-medium hover:bg-black/10 dark:bg-white/10"
-        >
-          {searching ? "Cancel" : "🔎 Find the right match"}
+        <button type="button" onClick={() => setChoosing(true)} aria-label={kind === "book" ? "Choose a cover" : "Choose a poster"} className="shrink-0 rounded-md transition hover:opacity-90">
+          <CoverSlot src={r.cover} kind={kind} size="lg" />
         </button>
+        <div className="flex flex-col items-start gap-1.5">
+          <button
+            type="button"
+            onClick={() => setChoosing(true)}
+            className="rounded-full bg-black/5 px-3 py-1.5 text-sm font-medium hover:bg-black/10 dark:bg-white/10"
+          >
+            {r.cover ? "Change" : "Choose"} {kind === "book" ? "cover" : kind === "music" ? "album cover" : "poster"}
+          </button>
+          <button
+            type="button"
+            onClick={() => setSearching((v) => !v)}
+            className="rounded-full bg-black/5 px-3 py-1.5 text-sm font-medium hover:bg-black/10 dark:bg-white/10"
+          >
+            {searching ? "Cancel" : "Find the right match"}
+          </button>
+        </div>
       </div>
+      {choosing && (
+        <CoverPicker title={r.title} creator={creator || null} kind={kind} current={r.cover} onPick={(cover) => onPatch({ cover })} onClose={() => setChoosing(false)} />
+      )}
       {searching && (
         <div className="space-y-2 rounded-2xl bg-neutral-50 p-2 dark:bg-white/5">
           <MediaSearch kind={kind} title={title} creator={who} onTitle={setTitle} onCreator={setWho} picked={picked} onPick={setPicked} autoFocus />
@@ -443,6 +483,7 @@ function Editor(props: Props) {
   const [title, setTitle] = useState(r.title);
   const [notes, setNotes] = useState(mediaKind ? media.rest : r.notes);
   const [creator, setCreator] = useState(media.head?.creator ?? "");
+  const [year, setYear] = useState(media.head?.year ? String(media.head.year) : "");
   // Changed from elsewhere (a book match filled them in): show the new text.
   const [seen, setSeen] = useState({ title: r.title, notes: r.notes });
   if (seen.title !== r.title || seen.notes !== r.notes) {
@@ -455,6 +496,7 @@ function Editor(props: Props) {
       if (!mediaKind) setNotes(r.notes);
       else if (was.rest !== media.rest) setNotes(media.rest);
       if ((was.head?.creator ?? "") !== (media.head?.creator ?? "")) setCreator(media.head?.creator ?? "");
+      if ((was.head?.year ?? null) !== (media.head?.year ?? null)) setYear(media.head?.year ? String(media.head.year) : "");
     }
   }
   const headFor = (who: string, forTitle: string) =>
@@ -477,7 +519,12 @@ function Editor(props: Props) {
   };
   const saveCreator = () => {
     if (creator.trim() === (media.head?.creator ?? "")) return;
-    onPatch({ notes: joinMediaNotes(headFor(creator, r.title), notes) });
+    onPatch({ notes: joinMediaNotes({ ...headFor(creator, r.title), year: Number(year) || null }, notes) });
+  };
+  const saveYear = () => {
+    const y = Number(year) || null;
+    if (y === (media.head?.year ?? null)) return;
+    onPatch({ notes: joinMediaNotes({ ...headFor(creator, r.title), year: y }, notes) });
   };
   const saveNotes = () => {
     const full = mediaKind ? joinMediaNotes(media.head, notes) : notes;
@@ -500,17 +547,31 @@ function Editor(props: Props) {
         aria-label="Title"
         placeholder={mediaKind ? "Title" : undefined}
       />
-      {mediaKind && <span className="-mb-1.5 block px-1 text-xs font-medium text-neutral-500">{CREATOR_LABEL[mediaKind]}</span>}
+      {mediaKind && <span className="-mb-1.5 block px-1 text-xs font-medium text-neutral-500">{CREATOR_LABEL[mediaKind]}{mediaKind !== "music" ? " and year" : ""}</span>}
       {mediaKind && (
-        <input
-          value={creator}
-          onChange={(e) => setCreator(e.target.value)}
-          onBlur={saveCreator}
-          onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
-          className={`${field} w-full`}
-          aria-label={CREATOR_LABEL[mediaKind]}
-          placeholder={CREATOR_LABEL[mediaKind]}
-        />
+        <div className="flex gap-2">
+          <input
+            value={creator}
+            onChange={(e) => setCreator(e.target.value)}
+            onBlur={saveCreator}
+            onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+            className={`${field} min-w-0 flex-1`}
+            aria-label={CREATOR_LABEL[mediaKind]}
+            placeholder={CREATOR_LABEL[mediaKind]}
+          />
+          {mediaKind !== "music" && (
+            <input
+              value={year}
+              onChange={(e) => setYear(e.target.value.replace(/\D/g, "").slice(0, 4))}
+              onBlur={saveYear}
+              onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+              className={`${field} w-[4.75rem]`}
+              aria-label="Year"
+              placeholder="Year"
+              inputMode="numeric"
+            />
+          )}
+        </div>
       )}
       <textarea
         value={notes}
@@ -533,7 +594,7 @@ function Editor(props: Props) {
           onAdd={props.onAddToGroceries}
         />
       )}
-      {(kind === "places" || r.spot) && <SpotField r={r} onPatch={onPatch} field={field} near={null} />}
+      {(kind === "places" || r.spot) && <SpotField r={r} onPatch={onPatch} field={field} near={null} showCuisine={isRestaurants(category)} />}
       {kind !== "places" && !r.spot && (kind === "recipes" || r.url) && (
         <LinkField
           r={r}

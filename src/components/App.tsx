@@ -1,5 +1,6 @@
 "use client";
-import { CatIcon } from "./CatIcon";
+import { CatIcon, ColorPicker, IconPicker } from "./CatIcon";
+import { Modal } from "./Modal";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { format, startOfDay } from "date-fns";
@@ -19,12 +20,17 @@ import { catLabel, sectionsOf, treeOrder } from "@/lib/category-tree";
 import { todayLocal } from "./Kitchen";
 import { readText, recentMatches, shrinkImage, uploadPhoto } from "./photo-tools";
 import { ReminderRow } from "./ReminderRow";
+import { NotesView } from "./Notes";
 import { GroupSheet, ReminderSheet, sameTime } from "./ReminderSheet";
 import { AddModal, InlineAdd, type AddTarget, type CreateFn } from "./AddModal";
 import { SortableList } from "./Sortable";
 import { savePrefs, toggleCollapsed, usePrefs } from "./prefs";
 import { isCollection } from "@/lib/types";
-import { applySort, SortMenu, useLocalFlag, useSort, type SortPrefs } from "./sorting";
+import { homeLayout } from "@/lib/home";
+import { isRestaurants } from "@/lib/restaurants";
+import { HomeSectionEditor, type HomeEdit } from "./HomeSections";
+import { AlarmClock, CalendarClock, CircleCheck, Inbox as InboxLucide, List as ListLucide, MapPin, Pencil, Star as StarLucide, Sun, Sunrise, type LucideIcon } from "lucide-react";
+import { applySort, SortMenu, useSort, type SortPrefs } from "./sorting";
 
 const SIMPLE = ["home", "inbox", "today", "upcoming", "calendar", "logbook", "focus", "alarms", "places", "all"] as const;
 type View =
@@ -58,6 +64,8 @@ export default function App() {
   const [drawer, setDrawer] = useState(false);
   const [toast, setToast] = useState<Toast>(null);
   const [summaryOpen, setSummaryOpen] = useState(false);
+  const [homeEdit, setHomeEdit] = useState<HomeEdit | null>(null);
+  const [editingCat, setEditingCat] = useState<string | null>(null);
   // Reminder shown full-screen: from a tapped notification, or a timer that just ended.
   const [sheet, setSheet] = useState<{ id: string; heading?: string } | null>(null);
   const [alerted, setAlerted] = useState<Set<string>>(new Set());
@@ -66,7 +74,8 @@ export default function App() {
   const refresh = useCallback(async () => {
     try {
       const [r, c] = await Promise.all([api.reminders(), api.categories()]);
-      setReminders(r);
+      // A delete still waiting on Undo isn't on the server yet: keep it hidden.
+      setReminders(r.filter((x) => !pendingDeletes.current.has(x.id) && !(x.parentId && pendingDeletes.current.has(x.parentId))));
       setCategories(c);
     } catch (e) {
       setToast({ msg: (e as Error).message });
@@ -184,7 +193,6 @@ export default function App() {
   const sections = currentCategory ? sectionsOf(categories, currentCategory.id) : [];
   // Places to Go: which section's pins the map shows, and grouping by cuisine.
   const [mapShow, setMapShow] = useState("all");
-  const [byCuisine, setByCuisine] = useLocalFlag("anchor.placesByCuisine");
   // A category's page also shows what's in its sections.
   const familyIds = new Set([currentCategory?.id, ...sections.map((s) => s.id)].filter(Boolean) as string[]);
 
@@ -266,13 +274,14 @@ export default function App() {
       setToast({ msg: `Couldn’t find “${r.title}” on the map`, action: { label: "Search", run: () => reveal(r) } });
       return;
     }
-    patch(r.id, { spot: hit.spot, ...(hit.website && !r.url ? { url: hit.website } : {}), ...(hit.cuisine && !r.cuisine ? { cuisine: hit.cuisine } : {}) });
+    const food = isRestaurants(catById.get(r.categoryId ?? ""));
+    patch(r.id, { spot: hit.spot, ...(hit.website && !r.url ? { url: hit.website } : {}), ...(food && hit.cuisine && !r.cuisine ? { cuisine: hit.cuisine } : {}) });
   }
 
   /** New reminder, then any settings the add form chose (alarm, nudge, focus, a hand-picked date). */
   const create: CreateFn = async (text, categoryId, opts) => {
     try {
-      let r = await api.add(text, categoryId, { day: opts.day, creator: opts.creator, parentId: opts.parentId, media: opts.media, exact: opts.exact });
+      let r = await api.add(text, categoryId, { day: opts.day, creator: opts.creator, year: opts.year, parentId: opts.parentId, media: opts.media, exact: opts.exact });
       if (opts.patch && Object.keys(opts.patch).length) r = { ...r, ...(await api.update(r.id, opts.patch)).reminder };
       setReminders((rs) => [...rs, r]);
       const cat = await categoryOf(r);
@@ -405,12 +414,14 @@ export default function App() {
     if (openId === id) setOpenId(null);
     setReminders((rs) => rs.filter((r) => r.id !== id));
     const timer = setTimeout(async () => {
-      pendingDeletes.current.delete(id);
       try {
         await api.remove(id);
       } catch (e) {
         setReminders((rs) => [...rs, gone]);
         setToast({ msg: (e as Error).message });
+      } finally {
+        // Only now: a refresh while the delete is on its way mustn't bring it back.
+        pendingDeletes.current.delete(id);
       }
     }, 5000);
     pendingDeletes.current.set(id, timer);
@@ -435,8 +446,15 @@ export default function App() {
       }
       pendingDeletes.current.clear();
     };
+    // A home-screen app is often closed without "pagehide", so send them as
+    // soon as it goes to the background too.
+    const onHide = () => document.visibilityState === "hidden" && flush();
     window.addEventListener("pagehide", flush);
-    return () => window.removeEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", onHide);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      document.removeEventListener("visibilitychange", onHide);
+    };
   }, []);
 
   async function createCategory(name: string) {
@@ -448,7 +466,13 @@ export default function App() {
   // ---- derived lists ---------------------------------------------------
   // Steps (subtasks) show inside their reminder, not in lists.
   const visible = (r: ReminderDTO) => (!r.completedAt || lingering.has(r.id)) && !r.parentId;
-  const open = reminders.filter(visible);
+  // Notes have no dates or checkboxes: they stay on the Notes page, out of the reminder lists.
+  const noteKind = (id: string | null) => {
+    const c = id ? catById.get(id) : null;
+    return !!c && (c.kind === "notes" || catById.get(c.parentId ?? "")?.kind === "notes");
+  };
+  const notesAll = reminders.filter((r) => noteKind(r.categoryId) && !r.parentId && !r.completedAt);
+  const open = reminders.filter((r) => visible(r) && !noteKind(r.categoryId));
   const eod = endOfToday();
   // Food that expires today (or already has) belongs in Today even if its reminder time passed.
   const todayStr = todayLocal();
@@ -546,11 +570,12 @@ export default function App() {
             />
           }
           categories={categories}
-          countFor={(ids) => open.filter((r) => r.categoryId && ids.has(r.categoryId)).length}
+          countFor={(ids) => [...open, ...notesAll].filter((r) => r.categoryId && ids.has(r.categoryId)).length}
           go={setView}
           onNewCategory={newCategory}
           onSummary={() => setSummaryOpen(true)}
           onReorder={reorderCategories}
+          onEditHome={setHomeEdit}
         />
       );
       break;
@@ -728,8 +753,23 @@ export default function App() {
     }
     case "category":
       title = currentCategory?.name ?? "Category";
+      if (currentCategory && noteKind(currentCategory.id)) canSort = false;
       fabTarget = { categoryId: currentCategory?.id ?? null };
-      body = currentCategory?.kind === "kitchen" ? (
+      body = currentCategory && noteKind(currentCategory.id) ? (
+        <NotesView
+          items={notesAll.filter((r) => r.categoryId && familyIds.has(r.categoryId))}
+          sections={[currentCategory, ...sections].map((c) => ({ c, items: notesAll.filter((r) => r.categoryId === c.id) }))}
+          onCreate={async (t, body, categoryId) => {
+            try {
+              return (await create(t, categoryId ?? currentCategory.id, { exact: true, ...(body ? { patch: { notes: body } } : {}) })) as ReminderDTO;
+            } catch {
+              return null;
+            }
+          }}
+          onPatch={(id, p) => patch(id, p)}
+          onDelete={(id) => remove(id)}
+        />
+      ) : currentCategory?.kind === "kitchen" ? (
         <>
           <KitchenView row={rowProps} items={open.filter((r) => r.categoryId && familyIds.has(r.categoryId))} />
           {inline(fabTarget, "Add food, e.g. “milk exp 12/20”")}
@@ -739,13 +779,14 @@ export default function App() {
           const all = open.filter((r) => r.categoryId && familyIds.has(r.categoryId));
           const onMap = mapShow === "all" || !familyIds.has(mapShow) ? all : all.filter((r) => r.categoryId === mapShow);
           // Restaurants and the like: grouped by the kind of food when asked.
-          const placeList = (items: ReminderDTO[], empty?: string) => {
-            if (!byCuisine || !items.length) return <List {...listProps} items={sorted(items)} showCategory={false} compact empty={empty} />;
+          const placeList = (items: ReminderDTO[], where: CategoryDTO, empty?: string) => {
+            const food = isRestaurants(where);
+            if (sort.order !== "cuisine" || !food || !items.length) return <List {...listProps} items={sorted(items)} showCategory={false} compact showCuisine={food} empty={empty} />;
             const kinds = [...new Set(items.map((r) => r.cuisine ?? ""))].sort((a, b) => (!a ? 1 : !b ? -1 : a.localeCompare(b)));
             return kinds.map((k) => (
               <div key={k || "none"}>
                 <div className="px-2 pb-0.5 pt-2 text-[11px] font-bold uppercase tracking-wide text-neutral-400">{k || "No cuisine"}</div>
-                <List {...listProps} items={sorted(items.filter((r) => (r.cuisine ?? "") === k))} showCategory={false} compact />
+                <List {...listProps} items={sorted(items.filter((r) => (r.cuisine ?? "") === k))} showCategory={false} compact showCuisine />
               </div>
             ));
           };
@@ -766,16 +807,9 @@ export default function App() {
                     ))}
                   </>
                 )}
-                <button
-                  onClick={() => setByCuisine(!byCuisine)}
-                  className={`ml-auto rounded-full px-2.5 py-1 text-xs font-bold ${byCuisine ? "bg-teal-600 text-white" : "bg-white ring-1 ring-black/5 dark:bg-[#13233a] dark:ring-white/10"}`}
-                  aria-pressed={byCuisine}
-                >
-                  🍽 By cuisine
-                </button>
               </div>
               <PlacesMap items={onMap} onOpen={(r) => setOpenId(r.id)} />
-              {placeList(all.filter((r) => r.categoryId === currentCategory.id), sections.length ? undefined : "No places yet.")}
+              {placeList(all.filter((r) => r.categoryId === currentCategory.id), currentCategory, sections.length ? undefined : "No places yet.")}
               {inline(fabTarget, sections.length ? `Add to ${currentCategory.name}` : "Add a place, e.g. “Blue Bottle Coffee Oakland”")}
               {sections.map((s) => (
                 <div key={s.id} className="mt-3 border-t-2 border-black/10 pt-1 dark:border-white/10">
@@ -785,7 +819,7 @@ export default function App() {
                       {s.name}
                     </button>
                   </SectionHead>
-                  {placeList(all.filter((r) => r.categoryId === s.id))}
+                  {placeList(all.filter((r) => r.categoryId === s.id), s)}
                   {inline({ categoryId: s.id }, `Add a place to ${s.name}`)}
                 </div>
               ))}
@@ -916,9 +950,9 @@ export default function App() {
       {!folded.has("lists") && (<>
       <NavItem active={view.kind === "today"} onClick={() => setView({ kind: "today" })} icon={<StarIcon className="text-amber-500" />} count={today.length} alert={overdueCount > 0}>Today</NavItem>
       <NavItem active={view.kind === "upcoming"} onClick={() => setView({ kind: "upcoming" })} icon={<UpcomingIcon className="text-rose-500" />}>Upcoming</NavItem>
-      <NavItem active={view.kind === "focus"} onClick={() => setView({ kind: "focus" })} icon={<span className="w-[18px] text-center text-amber-500">★</span>} count={focusList.length}>Focus</NavItem>
-      <NavItem active={view.kind === "alarms"} onClick={() => setView({ kind: "alarms" })} icon={<span className="w-[18px] text-center text-[13px]">⏰</span>} count={alarmList.length}>Alarms</NavItem>
-      <NavItem active={view.kind === "places"} onClick={() => setView({ kind: "places" })} icon={<span className="w-[18px] text-center text-[13px]">📍</span>} count={placeList.length}>Places</NavItem>
+      <NavItem active={view.kind === "focus"} onClick={() => setView({ kind: "focus" })} icon={<StarLucide size={18} className="text-amber-500" aria-hidden />} count={focusList.length}>Focus</NavItem>
+      <NavItem active={view.kind === "alarms"} onClick={() => setView({ kind: "alarms" })} icon={<AlarmClock size={18} className="text-red-600" aria-hidden />} count={alarmList.length}>Alarms</NavItem>
+      <NavItem active={view.kind === "places"} onClick={() => setView({ kind: "places" })} icon={<MapPin size={18} className="text-green-700" aria-hidden />} count={placeList.length}>Places</NavItem>
       <NavItem active={view.kind === "inbox"} onClick={() => setView({ kind: "inbox" })} icon={<InboxIcon className="text-teal-600" />} count={inbox.length}>Inbox</NavItem>
       <NavItem active={view.kind === "all"} onClick={() => setView({ kind: "all" })} icon={<LogIcon className="text-[#0b2545] dark:text-sky-300" />} count={open.length}>All</NavItem>
       <NavItem active={view.kind === "calendar"} onClick={() => setView({ kind: "calendar" })} icon={<CalendarIcon className="text-violet-500" />}>Calendar</NavItem>
@@ -1018,9 +1052,14 @@ export default function App() {
               </button>
             )}
             <span className="truncate">{title}</span>
+            {currentCategory && (
+              <button onClick={() => setEditingCat(currentCategory.id)} aria-label={`Edit ${currentCategory.name}`} title="Name, symbol and color" className="shrink-0 rounded-full p-1.5 text-neutral-400 hover:bg-black/5 hover:text-teal-700 dark:hover:bg-white/10">
+                <Pencil size={16} aria-hidden />
+              </button>
+            )}
           </h1>
           )}
-          {canSort && view.kind !== "home" && <SortMenu prefs={sort} onChange={setSort} canGroup={view.kind !== "category" && view.kind !== "calendar" && view.kind !== "inbox" && view.kind !== "logbook"} groupLabel={view.kind === "all" ? "Show all categories" : "Group by category"} />}
+          {canSort && view.kind !== "home" && <SortMenu prefs={sort} onChange={setSort} orders={[...familyIds].some((id) => isRestaurants(catById.get(id))) ? ["cuisine", "title", "due", "newest", "oldest", "manual"] : undefined} canGroup={view.kind !== "category" && view.kind !== "calendar" && view.kind !== "inbox" && view.kind !== "logbook"} groupLabel={view.kind === "all" ? "Show all categories" : "Group by category"} />}
         </header>
 
         <div className="flex-1 overflow-y-auto px-3 pb-32 md:px-8">
@@ -1088,6 +1127,12 @@ export default function App() {
         }}
       />
 
+      {editingCat && catById.get(editingCat) && (
+        <CategoryEditModal c={catById.get(editingCat)!} onClose={() => setEditingCat(null)} onSave={(p) => updateCategoryLocal(catById.get(editingCat)!, p)} />
+      )}
+      {homeEdit && (
+        <HomeSectionEditor edit={homeEdit} categories={categories} onClose={() => setHomeEdit(null)} onNewCategory={(name) => createCategory(name)} />
+      )}
       {summaryOpen && (
         <MorningSummary
           onClose={() => setSummaryOpen(false)}
@@ -1145,13 +1190,16 @@ function List({
   empty,
   reorder,
   compact,
+  showCuisine,
 }: {
   items: ReminderDTO[];
   row: (r: ReminderDTO, showCategory: boolean) => RowProps;
   showCategory?: boolean;
   empty?: string;
-  /** Smaller rows (Places to Go). */
+  /** One-line rows (Places to Go). */
   compact?: boolean;
+  /** Restaurants: show each one's cuisine. */
+  showCuisine?: boolean;
   /** Set in "my order": drag handles, and the new order is saved. */
   reorder?: (ids: string[]) => void;
 }) {
@@ -1161,13 +1209,13 @@ function List({
         items={items}
         onReorder={reorder}
         className="divide-y divide-black/5 dark:divide-white/5"
-        render={(r, handle) => <ReminderRow {...row(r, showCategory)} handle={handle} compact={compact} />}
+        render={(r, handle) => <ReminderRow {...row(r, showCategory)} handle={handle} compact={compact} showCuisine={showCuisine} />}
       />
     );
   if (items.length)
     return (
       <ul className="divide-y divide-black/5 dark:divide-white/5">
-        {items.map((r) => <ReminderRow key={r.id} {...row(r, showCategory)} compact={compact} />)}
+        {items.map((r) => <ReminderRow key={r.id} {...row(r, showCategory)} compact={compact} showCuisine={showCuisine} />)}
       </ul>
     );
   return empty ? <p className="px-2 py-10 text-center text-sm text-neutral-400">{empty}</p> : null;
@@ -1336,7 +1384,9 @@ function Home({
   onNewCategory,
   onSummary,
   onReorder,
+  onEditHome,
 }: {
+  onEditHome: (e: HomeEdit) => void;
   onSummary: () => void;
   onReorder: (ids: string[]) => void;
   counts: Counts;
@@ -1346,32 +1396,39 @@ function Home({
   go: (v: View) => void;
   onNewCategory: () => void;
 }) {
-  const tiles: { v: View; label: string; n?: number; color: string; icon: string; note?: string }[] = [
-    { v: { kind: "today" }, label: "Today", n: counts.today, color: "#0F8B8D", icon: "☀︎", note: counts.overdue ? `${counts.overdue} due` : undefined },
-    { v: { kind: "upcoming" }, label: "Upcoming", n: counts.upcoming, color: "#e4572e", icon: "➜" },
-    { v: { kind: "focus" }, label: "Focus", n: counts.focus, color: "#f2a541", icon: "★" },
-    { v: { kind: "alarms" }, label: "Alarms", n: counts.alarms, color: "#c0392b", icon: "⏰" },
-    { v: { kind: "places" }, label: "Places", n: counts.places, color: "#2e7d4f", icon: "📍" },
-    { v: { kind: "inbox" }, label: "Inbox", n: counts.inbox, color: "#14527a", icon: "✉︎" },
-    { v: { kind: "all" }, label: "All", n: counts.all, color: "#0b2545", icon: "≡" },
-    { v: { kind: "logbook" }, label: "Done", color: "#6b7280", icon: "✓" },
+  const tiles: { v: View; label: string; n?: number; color: string; Icon: LucideIcon; note?: string }[] = [
+    { v: { kind: "today" }, label: "Today", n: counts.today, color: "#0F8B8D", Icon: Sun, note: counts.overdue ? `${counts.overdue} due` : undefined },
+    { v: { kind: "upcoming" }, label: "Upcoming", n: counts.upcoming, color: "#e4572e", Icon: CalendarClock },
+    { v: { kind: "focus" }, label: "Focus", n: counts.focus, color: "#f2a541", Icon: StarLucide },
+    { v: { kind: "alarms" }, label: "Alarms", n: counts.alarms, color: "#c0392b", Icon: AlarmClock },
+    { v: { kind: "places" }, label: "Places", n: counts.places, color: "#2e7d4f", Icon: MapPin },
+    { v: { kind: "inbox" }, label: "Inbox", n: counts.inbox, color: "#14527a", Icon: InboxLucide },
+    { v: { kind: "all" }, label: "All", n: counts.all, color: "#0b2545", Icon: ListLucide },
+    { v: { kind: "logbook" }, label: "Done", color: "#6b7280", Icon: CircleCheck },
   ];
   const card = "rounded-3xl bg-white p-4 shadow-sm ring-1 ring-black/5 dark:bg-[#13233a] dark:ring-white/10";
   const prefs = usePrefs();
   const top = categories.filter((c) => !c.parentId).sort((a, b) => a.position - b.position);
-  const collections = top
-    .filter((c) => isCollection(c.kind))
-    .map((c) => ({ ...c, sectionIds: sectionsOf(categories, c.id).map((x) => x.id) }));
+  const layout = homeLayout(categories, prefs);
+  const withSections = (c: CategoryDTO) => ({ ...c, sectionIds: c.parentId ? [] : sectionsOf(categories, c.id).map((x) => x.id) });
+  const collections = layout.collections.map(withSections);
   const mediaTop = top.find((c) => c.kind === "media") ?? null;
   // Media's own row of buttons: Books, Movies, Shows, Music…
   const mediaSections = mediaTop ? sectionsOf(categories, mediaTop.id) : [];
-  const plain = top.filter((c) => !isCollection(c.kind));
+  const plain = layout.plain;
+  const reorderGroup = (id: string, ids: string[]) =>
+    savePrefs({ homeGroups: (prefs.homeGroups ?? []).map((g) => (g.id === id ? { ...g, ids } : g)) });
+  const editBtn = (e: HomeEdit, label: string) => (
+    <button onClick={() => onEditHome(e)} aria-label={label} title={label} className="rounded-full p-1.5 text-neutral-400 hover:bg-black/5 hover:text-teal-700 dark:hover:bg-white/10">
+      <Pencil size={14} aria-hidden />
+    </button>
+  );
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between px-1">
         <p className="text-sm font-semibold text-neutral-500">{format(new Date(), "EEEE, MMMM d")}</p>
         <button onClick={onSummary} className="rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-200 dark:bg-amber-900/40 dark:text-amber-200">
-          ☀️ Today’s summary
+          <Sunrise size={14} className="-mt-0.5 mr-1 inline" aria-hidden />Today’s summary
         </button>
       </div>
       <div className={card}>{calendar}</div>
@@ -1385,7 +1442,7 @@ function Home({
         render={(t) => (
           <button onClick={() => go(t.v)} className={`${card} w-full p-3 text-left transition hover:-translate-y-0.5 hover:shadow-md`}>
             <div className="flex items-start justify-between">
-              <span className="grid h-8 w-8 place-items-center rounded-full text-sm text-white" style={{ background: t.color }}>{t.icon}</span>
+              <span className="grid h-8 w-8 place-items-center rounded-full text-white" style={{ background: t.color }}><t.Icon size={16} strokeWidth={2.5} aria-hidden /></span>
               {t.n !== undefined && <span className="text-2xl font-bold tabular-nums">{t.n}</span>}
             </div>
             <div className="mt-2 flex items-baseline justify-between gap-1">
@@ -1399,16 +1456,33 @@ function Home({
         as="div"
         className="space-y-4"
         items={inOrder(
-          [{ id: "collections" }, { id: "media" }, { id: "categories" }].filter((x) => x.id !== "media" || mediaSections.length),
+          [
+            { id: "collections" },
+            { id: "media" },
+            ...layout.groups.map((g) => ({ id: `g:${g.group.id}` })),
+            { id: "categories" },
+          ].filter((x) => x.id !== "media" || mediaSections.length),
           prefs.homeCards,
         )}
         onReorder={(ids) => savePrefs({ homeCards: ids })}
         render={(x, handle) =>
           x.id === "collections" ? (
             <div className={card}>
-              <CardHead handle={handle}>Collections</CardHead>
-              <TileGrid items={collections} onReorder={onReorder} go={go} countFor={countFor} withSections />
+              <CardHead handle={handle} action={editBtn({ kind: "collections" }, "Choose collections")}>Collections</CardHead>
+              <TileGrid items={collections} onReorder={(ids) => (prefs.homeCollections ? savePrefs({ homeCollections: ids }) : onReorder(ids))} go={go} countFor={countFor} withSections />
+              {!collections.length && <p className="py-2 text-sm text-neutral-400">None chosen.</p>}
             </div>
+          ) : x.id.startsWith("g:") ? (
+            (() => {
+              const g = layout.groups.find((y) => `g:${y.group.id}` === x.id)!;
+              return (
+                <div className={card}>
+                  <CardHead handle={handle} action={editBtn({ kind: "group", id: g.group.id }, `Edit ${g.group.name}`)}>{g.group.name}</CardHead>
+                  <TileGrid items={g.items.map(withSections)} onReorder={(ids) => reorderGroup(g.group.id, ids)} go={go} countFor={countFor} withSections />
+                  {!g.items.length && <p className="py-2 text-sm text-neutral-400">Nothing in it yet. Tap the pencil to choose.</p>}
+                </div>
+              );
+            })()
           ) : x.id === "media" && mediaTop ? (
             <div className={card}>
               <CardHead handle={handle}>
@@ -1420,7 +1494,12 @@ function Home({
             <div className={card}>
               <CardHead
                 handle={handle}
-                action={<button onClick={onNewCategory} className="rounded-full px-2 py-0.5 text-sm font-semibold text-teal-700 hover:bg-teal-50 dark:text-teal-400 dark:hover:bg-teal-950">+ New</button>}
+                action={
+                  <>
+                    <button onClick={() => onEditHome({ kind: "new" })} className="rounded-full px-2 py-0.5 text-sm font-semibold text-teal-700 hover:bg-teal-50 dark:text-teal-400 dark:hover:bg-teal-950" title="A home section of your own, like Media">+ Section</button>
+                    <button onClick={onNewCategory} className="rounded-full px-2 py-0.5 text-sm font-semibold text-teal-700 hover:bg-teal-50 dark:text-teal-400 dark:hover:bg-teal-950">+ New</button>
+                  </>
+                }
               >
                 Categories
               </CardHead>
@@ -1555,5 +1634,41 @@ function SectionLayoutToggle({ c, onChange }: { c: CategoryDTO; onChange: (l: "l
         </button>
       ))}
     </div>
+  );
+}
+
+/** A category's name, symbol and color, from its own page. */
+function CategoryEditModal({ c, onClose, onSave }: { c: CategoryDTO; onClose: () => void; onSave: (p: Partial<CategoryDTO>) => void }) {
+  const [name, setName] = useState(c.name);
+  const save = () => {
+    if (name.trim() && name.trim() !== c.name) onSave({ name: name.trim() });
+    onClose();
+  };
+  return (
+    <Modal title={`Edit ${c.name}`} onClose={save}>
+      <div className="space-y-4 p-4">
+        <label className="block">
+          <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-neutral-400">Name</span>
+          <input
+            autoFocus
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && save()}
+            className="w-full rounded-xl border border-black/10 bg-white px-3 py-2 text-[16px] md:text-sm dark:border-white/15 dark:bg-white/5"
+          />
+        </label>
+        <div className="flex items-center gap-6">
+          <div className="flex items-center gap-2 text-sm">
+            <span className="text-neutral-500">Symbol</span>
+            <IconPicker c={c} onPick={(icon) => onSave({ icon })} />
+          </div>
+          <div className="flex items-center gap-2 text-sm">
+            <span className="text-neutral-500">Color</span>
+            <ColorPicker value={c.color} label={`Color for ${c.name}`} onPick={(color) => onSave({ color })} />
+          </div>
+        </div>
+        <p className="text-xs text-neutral-400">More (sections, list type, deleting) is in Settings → Categories.</p>
+      </div>
+    </Modal>
   );
 }

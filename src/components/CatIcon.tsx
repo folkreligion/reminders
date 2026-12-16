@@ -1,5 +1,6 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { Popover } from "./Popover";
 import { COLORS, ICONS, ICON_NAMES } from "@/lib/icons";
 import type { CategoryDTO } from "@/lib/types";
 
@@ -13,9 +14,11 @@ export function CatIcon({ c, size = 12, faded = false }: { c: Pick<CategoryDTO, 
 /** Button showing the current symbol; opens a grid to choose another (or none). */
 export function IconPicker({ c, onPick }: { c: CategoryDTO; onPick: (icon: string | null) => void }) {
   const [open, setOpen] = useState(false);
+  const btn = useRef<HTMLButtonElement>(null);
   return (
     <span className="relative">
       <button
+        ref={btn}
         type="button"
         aria-label={`Symbol for ${c.name}`}
         onClick={() => setOpen((o) => !o)}
@@ -24,7 +27,7 @@ export function IconPicker({ c, onPick }: { c: CategoryDTO; onPick: (icon: strin
         <CatIcon c={c} size={12} />
       </button>
       {open && (
-        <div className="absolute left-0 top-8 z-20 grid max-h-80 w-72 grid-cols-8 gap-1 overflow-y-auto rounded-xl border border-black/10 bg-white p-2 shadow-lg dark:border-white/15 dark:bg-neutral-900">
+        <Popover anchor={btn.current} onClose={() => setOpen(false)} width={296} className="grid grid-cols-8 gap-1 p-2">
           <button
             type="button"
             onClick={() => { onPick(null); setOpen(false); }}
@@ -47,7 +50,7 @@ export function IconPicker({ c, onPick }: { c: CategoryDTO; onPick: (icon: strin
               </button>
             );
           })}
-        </div>
+        </Popover>
       )}
     </span>
   );
@@ -56,13 +59,12 @@ export function IconPicker({ c, onPick }: { c: CategoryDTO; onPick: (icon: strin
 /** A swatch that opens a grid of all the category colors. */
 export function ColorPicker({ value, onPick, label }: { value: string; onPick: (color: string) => void; label: string }) {
   const [open, setOpen] = useState(false);
+  const btn = useRef<HTMLButtonElement>(null);
   return (
     <span className="relative">
-      <button type="button" aria-label={label} onClick={() => setOpen((o) => !o)} className="block h-6 w-6 rounded-full ring-2 ring-white dark:ring-neutral-800" style={{ background: value }} />
+      <button ref={btn} type="button" aria-label={label} onClick={() => setOpen((o) => !o)} className="block h-6 w-6 rounded-full ring-2 ring-white dark:ring-neutral-800" style={{ background: value }} />
       {open && (
-        <>
-          <span className="fixed inset-0 z-10" onClick={() => setOpen(false)} />
-          <div className="absolute left-0 top-8 z-20 grid w-64 grid-cols-7 gap-1.5 rounded-xl border border-black/10 bg-white p-2.5 shadow-lg dark:border-white/15 dark:bg-neutral-900">
+        <Popover anchor={btn.current} onClose={() => setOpen(false)} width={268} className="grid grid-cols-7 gap-1.5 p-2.5">
             {COLORS.map((p) => (
               <button
                 key={p}
@@ -73,8 +75,7 @@ export function ColorPicker({ value, onPick, label }: { value: string; onPick: (
                 style={{ background: p }}
               />
             ))}
-          </div>
-        </>
+        </Popover>
       )}
     </span>
   );
