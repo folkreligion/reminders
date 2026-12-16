@@ -226,7 +226,7 @@ struct AddSheet: View {
     private func placeForm(_ root: Category) -> some View {
         let family = [root] + store.categories.sections(of: root.id)
         return Form {
-            Section("Where would you like to go?") {
+            Section {
                 TextField("Blue Bottle Coffee Oakland", text: $text, axis: .vertical)
                     .font(.system(.title3, design: .rounded))
                     .lineLimit(1...3)
@@ -269,6 +269,8 @@ struct AddSheet: View {
                         }
                     }
                 }
+            } header: {
+                Text("Where would you like to go?")
             } footer: {
                 if spot == nil { Text("Not picked? It's found on the map for you when you add it.") }
             }
